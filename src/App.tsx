@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
 import { Header, type NavItem } from "./components/layout/AppHeader";
 import { HelpPage } from "./pages/HelpPage";
 import { AboutPage } from "./pages/AboutPage";
@@ -9,9 +15,14 @@ import { SampleDatasetsPage } from "./pages/SampleDatasetsPage";
 import { RecentDatasetsPage } from "./pages/RecentDatasetsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import Sidebar from "./components/layout/Sidebar";
+import { DatasetProvider } from "./context/DatasetContext";
+import { useDataset } from "./context/useDataset";
+import type { ParsedDataset } from "./lib/parsers/types";
 
 function Layout() {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const { activeDataset, setDataset, recordImportError } = useDataset();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const contentPaneRef = useRef<HTMLDivElement>(null);
 
@@ -37,6 +48,11 @@ function Layout() {
     { label: "Help", href: "/help", active: pathname === "/help" },
     { label: "About", href: "/about", active: pathname === "/about" },
   ];
+
+  const handleLoadSample = (dataset: ParsedDataset) => {
+    setDataset(dataset);
+    navigate("/import");
+  };
 
   return (
     <div className="flex min-h-screen flex-row bg-background text-primary transition-colors">
@@ -77,7 +93,10 @@ function Layout() {
           </button>
 
           <div className="min-w-0 flex-1">
-            <Header dataset="No Dataset Loaded" items={navItems} />
+            <Header
+              dataset={activeDataset?.sourceName ?? "No Dataset Loaded"}
+              items={navItems}
+            />
           </div>
         </div>
 
@@ -86,7 +105,15 @@ function Layout() {
             <Routes>
               <Route path="/" element={<DashboardPage />} />
               <Route path="/import" element={<ImportDataPage />} />
-              <Route path="/sample-datasets" element={<SampleDatasetsPage />} />
+              <Route
+                path="/sample-datasets"
+                element={
+                  <SampleDatasetsPage
+                    onLoadSample={handleLoadSample}
+                    onParseError={recordImportError}
+                  />
+                }
+              />
               <Route path="/recent" element={<RecentDatasetsPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/help" element={<HelpPage />} />
@@ -102,7 +129,9 @@ function Layout() {
 export default function App() {
   return (
     <BrowserRouter>
-      <Layout />
+      <DatasetProvider>
+        <Layout />
+      </DatasetProvider>
     </BrowserRouter>
   );
 }
