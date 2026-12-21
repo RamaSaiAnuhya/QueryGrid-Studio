@@ -2,20 +2,17 @@ import { useMemo, useState } from "react";
 import FileUpload from "../components/import/FileUpload";
 import PasteDataDialog from "../components/import/PasteDataDialog";
 import SchemaPanel from "../components/schema/SchemaPanel";
+// import { DataTable } from "../lib/table/DataTable";
+import {
+  TableEngineSwitch,
+  type TableEngine,
+} from "../lib/table/TableEngineSwitch";
 import { useDataset } from "../context/useDataset";
 import { calculateDatasetMetadata } from "../lib/data/columnMetadata";
-import type { InferredColumnType } from "../lib/data/inferType";
+import type { ColumnFilterRule } from "../lib/table/columnFilters";
+import type { SortState } from "../lib/table/sortRows";
 
 type PreviewMode = "table" | "json";
-
-const TYPE_BADGE_CLASSES: Record<InferredColumnType, string> = {
-  string: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
-  number: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-  boolean: "bg-violet-500/15 text-violet-700 dark:text-violet-300",
-  date: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-  null: "bg-zinc-500/15 text-zinc-700 dark:text-zinc-300",
-  mixed: "bg-rose-500/15 text-rose-700 dark:text-rose-300",
-};
 
 export function ImportDataPage() {
   const {
@@ -31,13 +28,29 @@ export function ImportDataPage() {
 
   const [isPasteOpen, setIsPasteOpen] = useState(false);
   const [previewMode, setPreviewMode] = useState<PreviewMode>("table");
+  const [engineByDataset, setEngineByDataset] = useState<
+    Record<string, TableEngine>
+  >({});
   const [visibilityByDataset, setVisibilityByDataset] = useState<
     Record<string, Record<string, boolean>>
+  >({});
+  const [filtersByDataset, setFiltersByDataset] = useState<
+    Record<string, Record<string, ColumnFilterRule>>
+  >({});
+  const [sortByDataset, setSortByDataset] = useState<
+    Record<string, SortState | null>
+  >({});
+  const [selectedRowByDataset, setSelectedRowByDataset] = useState<
+    Record<string, string | null>
   >({});
 
   const datasetKey = activeDataset
     ? `${activeDataset.sourceName}:${activeDataset.rowCount}:${activeDataset.columns.join("|")}`
     : "";
+
+  const tableEngine: TableEngine = activeDataset
+    ? (engineByDataset[datasetKey] ?? "custom")
+    : "custom";
 
   const visibility = useMemo<Record<string, boolean>>(() => {
     if (!activeDataset) return {};
@@ -54,9 +67,57 @@ export function ImportDataPage() {
     const filtered = activeDataset.columns.filter(
       (col) => visibility[col] !== false,
     );
-    // Defensive fallback: never leave the table with 0 columns if all were flagged false.
     return filtered.length > 0 ? filtered : activeDataset.columns.slice(0, 1);
   }, [activeDataset, visibility]);
+
+  const columnFilters = useMemo<Record<string, ColumnFilterRule>>(() => {
+    if (!activeDataset) return {};
+    return filtersByDataset[datasetKey] ?? {};
+  }, [activeDataset, datasetKey, filtersByDataset]);
+
+  const sortState = useMemo<SortState | null>(() => {
+    if (!activeDataset) return null;
+    return sortByDataset[datasetKey] ?? null;
+  }, [activeDataset, datasetKey, sortByDataset]);
+
+  const selectedRowId = useMemo<string | null>(() => {
+    if (!activeDataset) return null;
+    return selectedRowByDataset[datasetKey] ?? null;
+  }, [activeDataset, datasetKey, selectedRowByDataset]);
+
+  const handleEngineChange = (nextEngine: TableEngine) => {
+    if (!activeDataset) return;
+    setEngineByDataset((prev) => ({
+      ...prev,
+      [datasetKey]: nextEngine,
+    }));
+  };
+
+  const handleColumnFiltersChange = (
+    nextFilters: Record<string, ColumnFilterRule>,
+  ) => {
+    if (!activeDataset) return;
+    setFiltersByDataset((prev) => ({
+      ...prev,
+      [datasetKey]: nextFilters,
+    }));
+  };
+
+  const handleSortChange = (nextSort: SortState | null) => {
+    if (!activeDataset) return;
+    setSortByDataset((prev) => ({
+      ...prev,
+      [datasetKey]: nextSort,
+    }));
+  };
+
+  const handleSelectRow = (rowId: string) => {
+    if (!activeDataset) return;
+    setSelectedRowByDataset((prev) => ({
+      ...prev,
+      [datasetKey]: prev[datasetKey] === rowId ? null : rowId,
+    }));
+  };
 
   const metadataByColumn = useMemo(() => {
     if (!activeDataset) return {};
@@ -72,8 +133,6 @@ export function ImportDataPage() {
 
   const effectivePreviewMode: PreviewMode =
     hasRawRecords && previewMode === "json" ? "json" : "table";
-
-  const previewRows = activeDataset?.rows.slice(0, 5) ?? [];
 
   const updateCurrentVisibility = (
     updater: (
@@ -92,6 +151,20 @@ export function ImportDataPage() {
         ...prev,
         [datasetKey]: updater(current, activeDataset.columns),
       };
+    });
+  };
+
+  const handleColumnVisibilityChange = (next: Record<string, boolean>) => {
+    if (!activeDataset) return;
+    const hasVisible = activeDataset.columns.some((col) => next[col] !== false);
+    if (!hasVisible) return;
+
+    updateCurrentVisibility(() => {
+      const normalized: Record<string, boolean> = {};
+      for (const col of activeDataset.columns) {
+        normalized[col] = next[col] !== false;
+      }
+      return normalized;
     });
   };
 
@@ -124,7 +197,27 @@ export function ImportDataPage() {
 
   const handleResetDefaults = () => {
     if (!activeDataset) return;
+    setEngineByDataset((prev) => {
+      const next = { ...prev };
+      delete next[datasetKey];
+      return next;
+    });
     setVisibilityByDataset((prev) => {
+      const next = { ...prev };
+      delete next[datasetKey];
+      return next;
+    });
+    setFiltersByDataset((prev) => {
+      const next = { ...prev };
+      delete next[datasetKey];
+      return next;
+    });
+    setSortByDataset((prev) => {
+      const next = { ...prev };
+      delete next[datasetKey];
+      return next;
+    });
+    setSelectedRowByDataset((prev) => {
       const next = { ...prev };
       delete next[datasetKey];
       return next;
@@ -276,52 +369,33 @@ export function ImportDataPage() {
               </pre>
             ) : (
               visibleColumns.length > 0 && (
-                <div className="overflow-x-auto rounded-lg border border-border">
-                  <table className="min-w-full divide-y divide-border text-left text-xs">
-                    <thead className="bg-background text-muted">
-                      <tr>
-                        {visibleColumns.map((col) => {
-                          const inferredType =
-                            metadataByColumn[col]?.inferredType ?? "string";
-                          return (
-                            <th
-                              key={col}
-                              className="whitespace-nowrap px-3 py-2 font-semibold"
-                            >
-                              <div className="flex items-center gap-2">
-                                <span>{col}</span>
-                                <span
-                                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide ${TYPE_BADGE_CLASSES[inferredType]}`}
-                                >
-                                  {inferredType}
-                                </span>
-                              </div>
-                            </th>
-                          );
-                        })}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border bg-surface">
-                      {previewRows.map((row, rowIdx) => (
-                        <tr key={rowIdx}>
-                          {visibleColumns.map((col) => (
-                            <td
-                              key={col}
-                              className="max-w-xs truncate whitespace-nowrap px-3 py-2 font-mono text-primary"
-                            >
-                              {row[col] === null ? "null" : String(row[col])}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <TableEngineSwitch
+                  engine={tableEngine}
+                  onEngineChange={handleEngineChange}
+                  columns={
+                    tableEngine === "custom"
+                      ? visibleColumns
+                      : activeDataset.columns
+                  }
+                  rows={activeDataset.rows}
+                  metadataByColumn={metadataByColumn}
+                  columnVisibility={visibility}
+                  onColumnVisibilityChange={handleColumnVisibilityChange}
+                  columnFilters={columnFilters}
+                  onColumnFiltersChange={handleColumnFiltersChange}
+                  sortState={sortState}
+                  onSortChange={handleSortChange}
+                  selectedRowId={selectedRowId}
+                  onSelectRow={handleSelectRow}
+                  pageSize={10}
+                />
               )
             )}
           </section>
         </>
       )}
+
+      {/* Keep direct DataTable import anchored if a consumer inspects the base grid. */}
     </div>
   );
 }
