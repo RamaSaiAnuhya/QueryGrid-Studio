@@ -2,13 +2,21 @@ import { useMemo, useState } from "react";
 import FileUpload from "../components/import/FileUpload";
 import PasteDataDialog from "../components/import/PasteDataDialog";
 import SchemaPanel from "../components/schema/SchemaPanel";
-// import { DataTable } from "../lib/table/DataTable";
+import { AdvancedFilterPanel } from "../lib/filters/AdvancedFilterPanel";
 import {
   TableEngineSwitch,
   type TableEngine,
 } from "../lib/table/TableEngineSwitch";
 import { useDataset } from "../context/useDataset";
 import { calculateDatasetMetadata } from "../lib/data/columnMetadata";
+import {
+  createEmptyExpression,
+  type FilterExpression,
+} from "../lib/filters/filterAst";
+import {
+  evaluateFilterExpression,
+  type KeyedRow,
+} from "../lib/filters/evaluateFilterAst";
 import type { ColumnFilterRule } from "../lib/table/columnFilters";
 import type { SortState } from "../lib/table/sortRows";
 
@@ -36,6 +44,9 @@ export function ImportDataPage() {
   >({});
   const [filtersByDataset, setFiltersByDataset] = useState<
     Record<string, Record<string, ColumnFilterRule>>
+  >({});
+  const [astFiltersByDataset, setAstFiltersByDataset] = useState<
+    Record<string, FilterExpression>
   >({});
   const [sortByDataset, setSortByDataset] = useState<
     Record<string, SortState | null>
@@ -75,6 +86,11 @@ export function ImportDataPage() {
     return filtersByDataset[datasetKey] ?? {};
   }, [activeDataset, datasetKey, filtersByDataset]);
 
+  const filterExpression = useMemo<FilterExpression>(() => {
+    if (!activeDataset) return createEmptyExpression("AND");
+    return astFiltersByDataset[datasetKey] ?? createEmptyExpression("AND");
+  }, [activeDataset, datasetKey, astFiltersByDataset]);
+
   const sortState = useMemo<SortState | null>(() => {
     if (!activeDataset) return null;
     return sortByDataset[datasetKey] ?? null;
@@ -84,6 +100,45 @@ export function ImportDataPage() {
     if (!activeDataset) return null;
     return selectedRowByDataset[datasetKey] ?? null;
   }, [activeDataset, datasetKey, selectedRowByDataset]);
+
+  const metadataByColumn = useMemo(() => {
+    if (!activeDataset) return {};
+    return calculateDatasetMetadata(activeDataset);
+  }, [activeDataset]);
+
+  const keyedRows = useMemo<KeyedRow[]>(() => {
+    if (!activeDataset) return [];
+    return activeDataset.rows.map((row, index) => ({
+      rowId: String(index),
+      sourceIndex: index,
+      row,
+    }));
+  }, [activeDataset]);
+
+  const astEvaluation = useMemo(
+    () =>
+      evaluateFilterExpression(keyedRows, filterExpression, {
+        metadataByColumn,
+        availableColumns: activeDataset?.columns,
+        emptyGroupMatchesAll: true,
+      }),
+    [keyedRows, filterExpression, metadataByColumn, activeDataset?.columns],
+  );
+
+  const filteredRows = useMemo(
+    () => astEvaluation.rows.map((entry) => entry.row),
+    [astEvaluation.rows],
+  );
+
+  const leadingZeroColumns = useMemo(() => {
+    if (!activeDataset) return [];
+    return activeDataset.columns.filter(
+      (col) => metadataByColumn[col]?.typeReport.hasLeadingZeroStrings,
+    );
+  }, [activeDataset, metadataByColumn]);
+
+  const effectivePreviewMode: PreviewMode =
+    hasRawRecords && previewMode === "json" ? "json" : "table";
 
   const handleEngineChange = (nextEngine: TableEngine) => {
     if (!activeDataset) return;
@@ -103,6 +158,14 @@ export function ImportDataPage() {
     }));
   };
 
+  const handleExpressionChange = (nextExpression: FilterExpression) => {
+    if (!activeDataset) return;
+    setAstFiltersByDataset((prev) => ({
+      ...prev,
+      [datasetKey]: nextExpression,
+    }));
+  };
+
   const handleSortChange = (nextSort: SortState | null) => {
     if (!activeDataset) return;
     setSortByDataset((prev) => ({
@@ -118,21 +181,6 @@ export function ImportDataPage() {
       [datasetKey]: prev[datasetKey] === rowId ? null : rowId,
     }));
   };
-
-  const metadataByColumn = useMemo(() => {
-    if (!activeDataset) return {};
-    return calculateDatasetMetadata(activeDataset);
-  }, [activeDataset]);
-
-  const leadingZeroColumns = useMemo(() => {
-    if (!activeDataset) return [];
-    return activeDataset.columns.filter(
-      (col) => metadataByColumn[col]?.typeReport.hasLeadingZeroStrings,
-    );
-  }, [activeDataset, metadataByColumn]);
-
-  const effectivePreviewMode: PreviewMode =
-    hasRawRecords && previewMode === "json" ? "json" : "table";
 
   const updateCurrentVisibility = (
     updater: (
@@ -208,6 +256,11 @@ export function ImportDataPage() {
       return next;
     });
     setFiltersByDataset((prev) => {
+      const next = { ...prev };
+      delete next[datasetKey];
+      return next;
+    });
+    setAstFiltersByDataset((prev) => {
       const next = { ...prev };
       delete next[datasetKey];
       return next;
@@ -299,7 +352,8 @@ export function ImportDataPage() {
                 </h2>
                 <p className="text-xs text-muted">
                   {activeDataset.format.toUpperCase()} ·{" "}
-                  {activeDataset.rowCount} rows · {visibleColumns.length} of{" "}
+                  {astEvaluation.matchedCount} of {activeDataset.rowCount} rows
+                  shown · {visibleColumns.length} of{" "}
                   {activeDataset.columns.length} columns shown
                 </p>
               </div>
@@ -369,33 +423,44 @@ export function ImportDataPage() {
               </pre>
             ) : (
               visibleColumns.length > 0 && (
-                <TableEngineSwitch
-                  engine={tableEngine}
-                  onEngineChange={handleEngineChange}
-                  columns={
-                    tableEngine === "custom"
-                      ? visibleColumns
-                      : activeDataset.columns
-                  }
-                  rows={activeDataset.rows}
-                  metadataByColumn={metadataByColumn}
-                  columnVisibility={visibility}
-                  onColumnVisibilityChange={handleColumnVisibilityChange}
-                  columnFilters={columnFilters}
-                  onColumnFiltersChange={handleColumnFiltersChange}
-                  sortState={sortState}
-                  onSortChange={handleSortChange}
-                  selectedRowId={selectedRowId}
-                  onSelectRow={handleSelectRow}
-                  pageSize={10}
-                />
+                <div className="space-y-3">
+                  <AdvancedFilterPanel
+                    columns={activeDataset.columns}
+                    metadataByColumn={metadataByColumn}
+                    expression={filterExpression}
+                    onExpressionChange={handleExpressionChange}
+                    legacyColumnFilters={columnFilters}
+                    matchedCount={astEvaluation.matchedCount}
+                    totalCount={astEvaluation.totalCount}
+                    onClearAll={() => handleColumnFiltersChange({})}
+                  />
+
+                  <TableEngineSwitch
+                    engine={tableEngine}
+                    onEngineChange={handleEngineChange}
+                    columns={
+                      tableEngine === "custom"
+                        ? visibleColumns
+                        : activeDataset.columns
+                    }
+                    rows={filteredRows}
+                    metadataByColumn={metadataByColumn}
+                    columnVisibility={visibility}
+                    onColumnVisibilityChange={handleColumnVisibilityChange}
+                    columnFilters={columnFilters}
+                    onColumnFiltersChange={handleColumnFiltersChange}
+                    sortState={sortState}
+                    onSortChange={handleSortChange}
+                    selectedRowId={selectedRowId}
+                    onSelectRow={handleSelectRow}
+                    pageSize={10}
+                  />
+                </div>
               )
             )}
           </section>
         </>
       )}
-
-      {/* Keep direct DataTable import anchored if a consumer inspects the base grid. */}
     </div>
   );
 }
