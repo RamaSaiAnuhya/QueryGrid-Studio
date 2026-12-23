@@ -17,8 +17,16 @@ import {
   evaluateFilterExpression,
   type KeyedRow,
 } from "../lib/filters/evaluateFilterAst";
-import type { ColumnFilterRule } from "../lib/table/columnFilters";
+import {
+  applyColumnFilters,
+  type ColumnFilterRule,
+} from "../lib/table/columnFilters";
 import type { SortState } from "../lib/table/sortRows";
+import { DatasetSummaryCards } from "../components/stats/DatasetSummaryCards";
+import { NumericStatsTable } from "../components/stats/NumericStatsTable";
+import { calculateDatasetNumericStats } from "../components/stats/numericStats";
+import { CategoricalStatsPanel } from "../components/stats/CategoricalStatsPanel";
+import type { DatasetRow } from "../lib/parsers/types";
 
 type PreviewMode = "table" | "json";
 
@@ -115,6 +123,7 @@ export function ImportDataPage() {
     }));
   }, [activeDataset]);
 
+  // 1. Evaluate AST filters over the full dataset first (table applies columnFilters internally).
   const astEvaluation = useMemo(
     () =>
       evaluateFilterExpression(keyedRows, filterExpression, {
@@ -125,10 +134,50 @@ export function ImportDataPage() {
     [keyedRows, filterExpression, metadataByColumn, activeDataset?.columns],
   );
 
-  const filteredRows = useMemo(
-    () => astEvaluation.rows.map((entry) => entry.row),
+  const astFilteredKeyedRows = useMemo<KeyedRow[]>(
+    () => astEvaluation.rows,
     [astEvaluation.rows],
   );
+
+  // 2. Apply legacy column filters on top of AST-filtered rows for unified stats & summary counts.
+  const statsFilteredKeyedRows = useMemo<KeyedRow[]>(() => {
+    if (!activeDataset) return [];
+
+    if (Object.keys(columnFilters).length === 0) {
+      return astFilteredKeyedRows;
+    }
+
+    return applyColumnFilters(astFilteredKeyedRows, columnFilters);
+  }, [activeDataset, astFilteredKeyedRows, columnFilters]);
+
+  const statsFilteredRows = useMemo<DatasetRow[]>(
+    () => statsFilteredKeyedRows.map((entry) => entry.row),
+    [statsFilteredKeyedRows],
+  );
+
+  const astFilteredRows = useMemo<DatasetRow[]>(
+    () => astFilteredKeyedRows.map((entry) => entry.row),
+    [astFilteredKeyedRows],
+  );
+
+  const hasActiveColumnFilters = Object.keys(columnFilters).length > 0;
+  const isFilteredDataset = Boolean(
+    activeDataset &&
+    (statsFilteredRows.length !== activeDataset.rowCount ||
+      hasActiveColumnFilters),
+  );
+
+  const numericStats = useMemo(() => {
+    if (!activeDataset) return [];
+    return calculateDatasetNumericStats(
+      statsFilteredRows,
+      activeDataset.columns,
+      {
+        metadataByColumn,
+        parseNumericStrings: true,
+      },
+    );
+  }, [activeDataset, statsFilteredRows, metadataByColumn]);
 
   const leadingZeroColumns = useMemo(() => {
     if (!activeDataset) return [];
@@ -334,6 +383,27 @@ export function ImportDataPage() {
 
       {activeDataset && (
         <>
+          <DatasetSummaryCards
+            totalRecords={activeDataset.rowCount}
+            totalColumns={activeDataset.columns.length}
+            matchingRecords={statsFilteredRows.length}
+            evaluatedRecords={activeDataset.rowCount}
+          />
+
+          <NumericStatsTable
+            stats={numericStats}
+            filteredRowCount={statsFilteredRows.length}
+            totalRowCount={activeDataset.rowCount}
+            isFiltered={isFilteredDataset}
+          />
+
+          <CategoricalStatsPanel
+            columns={activeDataset.columns}
+            rows={statsFilteredRows}
+            totalRowCount={activeDataset.rowCount}
+            metadataByColumn={metadataByColumn}
+          />
+
           <SchemaPanel
             columns={activeDataset.columns}
             metadataByColumn={metadataByColumn}
@@ -352,7 +422,7 @@ export function ImportDataPage() {
                 </h2>
                 <p className="text-xs text-muted">
                   {activeDataset.format.toUpperCase()} ·{" "}
-                  {astEvaluation.matchedCount} of {activeDataset.rowCount} rows
+                  {statsFilteredRows.length} of {activeDataset.rowCount} rows
                   shown · {visibleColumns.length} of{" "}
                   {activeDataset.columns.length} columns shown
                 </p>
@@ -430,8 +500,8 @@ export function ImportDataPage() {
                     expression={filterExpression}
                     onExpressionChange={handleExpressionChange}
                     legacyColumnFilters={columnFilters}
-                    matchedCount={astEvaluation.matchedCount}
-                    totalCount={astEvaluation.totalCount}
+                    matchedCount={statsFilteredRows.length}
+                    totalCount={activeDataset.rowCount}
                     onClearAll={() => handleColumnFiltersChange({})}
                   />
 
@@ -443,7 +513,7 @@ export function ImportDataPage() {
                         ? visibleColumns
                         : activeDataset.columns
                     }
-                    rows={filteredRows}
+                    rows={astFilteredRows}
                     metadataByColumn={metadataByColumn}
                     columnVisibility={visibility}
                     onColumnVisibilityChange={handleColumnVisibilityChange}
