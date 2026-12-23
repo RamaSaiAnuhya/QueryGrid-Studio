@@ -27,6 +27,11 @@ import { NumericStatsTable } from "../components/stats/NumericStatsTable";
 import { calculateDatasetNumericStats } from "../components/stats/numericStats";
 import { CategoricalStatsPanel } from "../components/stats/CategoricalStatsPanel";
 import type { DatasetRow } from "../lib/parsers/types";
+import {
+  RowInspectorDrawer,
+  type InspectedRowRecord,
+} from "../components/inspector/RowInspectorDrawer";
+import { attachRowIds } from "../lib/table/rowIdentity";
 
 type PreviewMode = "table" | "json";
 
@@ -116,10 +121,11 @@ export function ImportDataPage() {
 
   const keyedRows = useMemo<KeyedRow[]>(() => {
     if (!activeDataset) return [];
-    return activeDataset.rows.map((row, index) => ({
-      rowId: String(index),
-      sourceIndex: index,
-      row,
+    const rowsWithIds = attachRowIds(activeDataset.rows);
+    return rowsWithIds.map((entry, index) => ({
+      rowId: entry.rowId,
+      sourceIndex: entry.sourceIndex ?? index,
+      row: entry.row,
     }));
   }, [activeDataset]);
 
@@ -188,6 +194,48 @@ export function ImportDataPage() {
 
   const effectivePreviewMode: PreviewMode =
     hasRawRecords && previewMode === "json" ? "json" : "table";
+
+  // Derive the IDs that are currently visible after AST + legacy column filtering.
+  const visibleRowIds = useMemo(() => {
+    if (!activeDataset) return new Set<string>();
+
+    const astIds = new Set(astEvaluation.rows.map((entry) => entry.rowId));
+    if (Object.keys(columnFilters).length === 0) {
+      return astIds;
+    }
+
+    const columnFilteredEntries = applyColumnFilters(
+      astEvaluation.rows,
+      columnFilters,
+    );
+    return new Set(columnFilteredEntries.map((entry) => entry.rowId));
+  }, [activeDataset, astEvaluation.rows, columnFilters]);
+
+  const effectiveSelectedRowId = useMemo(() => {
+    if (!activeDataset || selectedRowId === null) return null;
+    return visibleRowIds.has(selectedRowId) ? selectedRowId : null;
+  }, [activeDataset, selectedRowId, visibleRowIds]);
+
+  const selectedRecord = useMemo<InspectedRowRecord | null>(() => {
+    if (!activeDataset || effectiveSelectedRowId === null) return null;
+    const match = keyedRows.find(
+      (entry) => entry.rowId === effectiveSelectedRowId,
+    );
+    if (!match) return null;
+    return {
+      rowId: match.rowId,
+      sourceIndex: match.sourceIndex,
+      row: match.row,
+    };
+  }, [activeDataset, keyedRows, effectiveSelectedRowId]);
+
+  const handleCloseInspector = () => {
+    if (!activeDataset) return;
+    setSelectedRowByDataset((prev) => ({
+      ...prev,
+      [datasetKey]: null,
+    }));
+  };
 
   const handleEngineChange = (nextEngine: TableEngine) => {
     if (!activeDataset) return;
@@ -521,9 +569,14 @@ export function ImportDataPage() {
                     onColumnFiltersChange={handleColumnFiltersChange}
                     sortState={sortState}
                     onSortChange={handleSortChange}
-                    selectedRowId={selectedRowId}
+                    selectedRowId={effectiveSelectedRowId}
                     onSelectRow={handleSelectRow}
                     pageSize={10}
+                  />
+
+                  <RowInspectorDrawer
+                    record={selectedRecord}
+                    onClose={handleCloseInspector}
                   />
                 </div>
               )
