@@ -32,11 +32,18 @@ import {
   type InspectedRowRecord,
 } from "../components/inspector/RowInspectorDrawer";
 import { attachRowIds } from "../lib/table/rowIdentity";
+import { filterRowsByGlobalSearch } from "../lib/table/globalSearch";
 import { DataQualityPanel } from "../lib/quality/DataQualityPanel";
 import {
   profileDatasetQuality,
   type QualityCheckOptions,
 } from "../lib/quality";
+import { ExportControls } from "../lib/export/ExportControls";
+import {
+  exportFilteredDataset,
+  type ExportColumnScope,
+  type ExportFormat,
+} from "../lib/export";
 
 type PreviewMode = "table" | "json";
 
@@ -72,6 +79,7 @@ export function ImportDataPage() {
   const [selectedRowByDataset, setSelectedRowByDataset] = useState<
     Record<string, string | null>
   >({});
+  const [searchQuery, setSearchQuery] = useState("");
 
   const datasetKey = activeDataset
     ? `${activeDataset.sourceName}:${activeDataset.rowCount}:${activeDataset.columns.join("|")}`
@@ -221,6 +229,21 @@ export function ImportDataPage() {
     [pipelineKeyedRows],
   );
 
+  // Keep export scope aligned with the table's global search. Search uses
+  // the same visible columns as the table and is applied after dataset filters.
+  const exportKeyedRows = useMemo(
+    () =>
+      filterRowsByGlobalSearch(pipelineKeyedRows, searchQuery, visibleColumns, {
+        columns: visibleColumns,
+      }).rows,
+    [pipelineKeyedRows, searchQuery, visibleColumns],
+  );
+
+  const exportRows = useMemo(
+    () => exportKeyedRows.map((entry) => entry.row),
+    [exportKeyedRows],
+  );
+
   const hasActiveColumnFilters = Object.keys(columnFilters).length > 0;
   const hasActiveQualityFilter = effectiveQualityRowIdFilter !== null;
   const isFilteredDataset = Boolean(
@@ -270,6 +293,22 @@ export function ImportDataPage() {
       row: match.row,
     };
   }, [activeDataset, keyedRows, effectiveSelectedRowId]);
+
+  const [exportColumnScope, setExportColumnScope] =
+    useState<ExportColumnScope>("visible");
+
+  const handleExport = (format: ExportFormat) => {
+    if (!activeDataset) return;
+
+    exportFilteredDataset({
+      sourceName: activeDataset.sourceName,
+      format,
+      columnScope: exportColumnScope,
+      rows: exportRows,
+      allColumns: activeDataset.columns,
+      visibleColumns,
+    });
+  };
 
   const handleCloseInspector = () => {
     if (!activeDataset) return;
@@ -512,6 +551,16 @@ export function ImportDataPage() {
                 </p>
               </div>
 
+              <ExportControls
+                filteredRowCount={exportRows.length}
+                totalRowCount={activeDataset.rowCount}
+                allColumnCount={activeDataset.columns.length}
+                visibleColumnCount={visibleColumns.length}
+                columnScope={exportColumnScope}
+                onColumnScopeChange={setExportColumnScope}
+                onExport={handleExport}
+              />
+
               <div className="flex items-center gap-2">
                 {hasRawRecords && (
                   <div
@@ -617,6 +666,8 @@ export function ImportDataPage() {
                         : activeDataset.columns
                     }
                     rows={pipelineRows}
+                    searchQuery={searchQuery}
+                    onSearchQueryChange={setSearchQuery}
                     metadataByColumn={metadataByColumn}
                     columnVisibility={visibility}
                     onColumnVisibilityChange={handleColumnVisibilityChange}

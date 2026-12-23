@@ -36,6 +36,9 @@ export interface TanStackDataTableProps {
   /** Optional externally controlled column visibility map. */
   columnVisibility?: Record<string, boolean>;
   onColumnVisibilityChange?: (visibility: Record<string, boolean>) => void;
+  /** Optional externally controlled global search query. */
+  searchQuery?: string;
+  onSearchQueryChange?: (query: string) => void;
   /** Optional externally controlled column filters. */
   columnFilters?: Record<string, ColumnFilterRule>;
   onColumnFiltersChange?: (filters: Record<string, ColumnFilterRule>) => void;
@@ -56,6 +59,8 @@ export function TanStackDataTable({
   metadataByColumn,
   columnVisibility: controlledVisibility,
   onColumnVisibilityChange,
+  searchQuery: controlledSearchQuery,
+  onSearchQueryChange,
   columnFilters: controlledFilters,
   onColumnFiltersChange,
   sortState: controlledSort,
@@ -73,7 +78,13 @@ export function TanStackDataTable({
     Record<string, ColumnFilterRule>
   >({});
   const [internalSort, setInternalSort] = useState<SortState | null>(null);
-  const [globalFilter, setGlobalFilter] = useState("");
+  const [internalGlobalFilter, setInternalGlobalFilter] = useState("");
+  const globalFilter = controlledSearchQuery ?? internalGlobalFilter;
+
+  const setGlobalFilter = (nextQuery: string) => {
+    setInternalGlobalFilter(nextQuery);
+    onSearchQueryChange?.(nextQuery);
+  };
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
     pageSize: initialPageSize,
