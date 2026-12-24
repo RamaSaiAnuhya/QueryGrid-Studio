@@ -4,7 +4,41 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>querygrid-studio</title>
+    <meta
+      name="description"
+      content="QueryGrid Studio is a browser-based workbench for CSV and JSON. Import, profile, filter, inspect and export structured data without leaving your browser."
+    />
+    <meta
+      name="theme-color"
+      content="#eff0eb"
+      media="(prefers-color-scheme: light)"
+    />
+    <meta
+      name="theme-color"
+      content="#0b0d11"
+      media="(prefers-color-scheme: dark)"
+    />
+    <title>QueryGrid Studio — CSV &amp; JSON workbench</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("theme");
+          var prefersDark = window.matchMedia(
+            "(prefers-color-scheme: dark)",
+          ).matches;
+          var dark = saved ? saved === "dark" : prefersDark;
+          if (dark) document.documentElement.classList.add("dark");
+        } catch (error) {
+          /* localStorage can be unavailable in privacy modes; theme still toggles in memory. */
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

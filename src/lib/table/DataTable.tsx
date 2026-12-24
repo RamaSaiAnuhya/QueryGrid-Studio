@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { SearchX } from "lucide-react";
 import type { ColumnMetadata } from "../../lib/data/columnMetadata";
 import type { DatasetRow } from "../../lib/parsers/types";
 import {
@@ -18,6 +19,7 @@ import { TablePagination } from "./TablePagination";
 import { TableRow } from "./TableRow";
 import { TableSearchBar } from "./TableSearchBar";
 import { ActiveFiltersBar } from "./ActiveFiltersBar";
+import { btnSecondary } from "../../components/ui/styles";
 
 export interface DataTableProps {
   columns: string[];
@@ -177,14 +179,17 @@ export function DataTable({
 
   if (columns.length === 0) {
     return (
-      <div className="rounded-lg border border-border bg-surface p-6 text-center text-sm text-muted">
+      <div className="rounded-xl border border-border bg-surface p-6 text-center text-sm text-muted">
         No visible columns selected.
       </div>
     );
   }
 
+  const hasActiveViewFilters =
+    searchQuery.trim().length > 0 || activeFilterCount > 0;
+
   return (
-    <div className="overflow-hidden rounded-lg border border-border bg-surface">
+    <div className="overflow-hidden rounded-xl border border-border bg-surface">
       {enableSearch && (
         <TableSearchBar
           value={searchQuery}
@@ -207,8 +212,8 @@ export function DataTable({
         onClearSort={() => setSortState(null)}
       />
 
-      <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-border text-left text-xs">
+      <div className="scroll-slim relative overflow-x-auto">
+        <table className="w-full min-w-full border-collapse text-left text-[12px]">
           <TableHeader
             columns={columns}
             metadataByColumn={metadataByColumn}
@@ -218,25 +223,34 @@ export function DataTable({
             enableColumnFilters={enableColumnFilters}
             columnFilters={columnFilters}
             onFilterChange={handleColumnFilterChange}
+            showRowNumbers
           />
-          <tbody className="divide-y divide-border bg-surface">
+          <tbody>
             {pageRows.length === 0 ? (
               <tr>
                 <td
-                  colSpan={columns.length}
-                  className="px-4 py-8 text-center text-sm text-muted"
+                  colSpan={columns.length + 1}
+                  className="px-4 py-12 text-center"
                 >
-                  <div className="space-y-2">
-                    <p>
-                      {searchQuery.trim() || activeFilterCount > 0
-                        ? "No rows match the active search or column filters."
+                  <div className="mx-auto flex max-w-sm flex-col items-center gap-2">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-raised text-muted">
+                      <SearchX size={16} aria-hidden="true" />
+                    </span>
+                    <p className="text-[13px] font-medium text-primary">
+                      {hasActiveViewFilters
+                        ? "No rows match this view"
+                        : "Nothing to show"}
+                    </p>
+                    <p className="text-pretty text-[12px] text-muted">
+                      {hasActiveViewFilters
+                        ? "Try a broader search or remove one of the active column filters."
                         : emptyMessage}
                     </p>
-                    {(searchQuery.trim() || activeFilterCount > 0) && (
+                    {hasActiveViewFilters && (
                       <button
                         type="button"
                         onClick={handleClearAllFilters}
-                        className="rounded-md border border-border bg-background px-3 py-1 text-xs font-medium text-primary hover:border-accent hover:text-accent"
+                        className={`${btnSecondary} mt-1 h-8 text-xs`}
                       >
                         Reset search &amp; filters
                       </button>
@@ -245,7 +259,7 @@ export function DataTable({
                 </td>
               </tr>
             ) : (
-              pageRows.map((item) => (
+              pageRows.map((item, index) => (
                 <TableRow
                   key={item.rowId}
                   item={item}
@@ -255,6 +269,7 @@ export function DataTable({
                   maxStringLength={maxStringLength}
                   isSelected={selectedRowId === item.rowId}
                   onSelectRow={onSelectRow}
+                  rowNumber={clampedPage * pageSize + index + 1}
                 />
               ))
             )}

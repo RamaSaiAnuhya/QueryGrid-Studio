@@ -9,6 +9,13 @@ import {
   type PresetHydrationResult,
   type SavedFilterPreset,
 } from "../../lib/filters/filterPresets";
+import {
+  btnPrimary,
+  btnSecondary,
+  btnSm,
+  inputBase,
+  selectBase,
+} from "../../components/ui/styles";
 
 export interface FilterPresetsBarProps {
   currentExpression: FilterExpression;
@@ -80,22 +87,19 @@ export function FilterPresetsBar({
   };
 
   return (
-    <div className="space-y-2 rounded-lg border border-border bg-background/50 p-3 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="space-y-2 rounded-lg border border-border bg-surface p-3 text-xs">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <label
-            htmlFor="filter-preset-select"
-            className="font-medium text-primary"
-          >
+          <label htmlFor="filter-preset-select" className="eyebrow">
             Presets
           </label>
           <select
             id="filter-preset-select"
             value={selectedPresetId}
             onChange={(e) => handleApply(e.target.value)}
-            className="min-w-48 rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className={`${selectBase} min-w-47.5 font-mono text-[11.5px]`}
           >
-            <option value="">Load a saved preset...</option>
+            <option value="">Load a saved preset…</option>
             {presets.map((preset) => {
               const compat = countPresetCompatibility(preset, availableColumns);
               const compatLabel =
@@ -115,14 +119,14 @@ export function FilterPresetsBar({
             <button
               type="button"
               onClick={() => handleDelete(selectedPresetId)}
-              className="rounded-md border border-border px-2.5 py-1.5 font-medium text-muted transition-colors hover:border-rose-500/60 hover:text-rose-600 dark:hover:text-rose-400"
+              className={`${btnSm} hover:border-danger/50 hover:text-danger`}
             >
               Delete
             </button>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <label htmlFor="filter-preset-name" className="sr-only">
             Preset name
           </label>
@@ -131,23 +135,23 @@ export function FilterPresetsBar({
             type="text"
             value={presetName}
             onChange={(e) => setPresetName(e.target.value)}
-            placeholder="Preset name..."
-            className="w-44 rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-primary placeholder:text-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            placeholder="Preset name…"
+            className={`${inputBase} w-40`}
           />
           <button
             type="button"
             onClick={handleSaveNew}
-            className="rounded-md bg-accent px-3 py-1.5 font-medium text-white transition-opacity hover:opacity-90"
+            className={`${btnPrimary} h-8 px-3 text-xs`}
           >
-            Save as Preset
+            Save preset
           </button>
           {selectedPresetId && (
             <button
               type="button"
               onClick={handleUpdateSelected}
-              className="rounded-md border border-border bg-surface px-2.5 py-1.5 font-medium text-primary transition-colors hover:bg-background"
+              className={`${btnSecondary} h-8 px-3 text-xs`}
             >
-              Update Selected
+              Update
             </button>
           )}
         </div>
@@ -156,7 +160,7 @@ export function FilterPresetsBar({
       {lastWarning && (
         <p
           role="status"
-          className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-700 dark:text-amber-300"
+          className="rounded-md border border-warning/35 bg-warning/10 px-2.5 py-1.5 text-[11px] text-warning"
         >
           {lastWarning}
         </p>

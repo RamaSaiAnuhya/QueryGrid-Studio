@@ -13,14 +13,38 @@ export interface TableCellProps {
 }
 
 const KIND_CLASSES: Record<FormattedValueKind, string> = {
-  null: "italic text-muted",
-  boolean: "font-semibold text-violet-700 dark:text-violet-300",
+  null: "italic text-faint",
+  boolean: "font-medium text-success",
   number: "tabular-nums text-primary",
-  date: "text-amber-700 dark:text-amber-300",
+  date: "text-warning",
   object: "text-muted",
   array: "text-muted",
   string: "text-primary",
 };
+
+/** Value-only renderer used by table engines that own their own `<td>`. */
+export function CellContent({
+  value,
+  inferredType,
+  locale,
+  maxStringLength,
+}: TableCellProps) {
+  const formatted = formatCellValue(value, {
+    inferredType,
+    locale,
+    maxStringLength,
+  });
+
+  return (
+    <span
+      data-value-kind={formatted.kind}
+      title={formatted.title}
+      className={`block max-w-70 truncate ${formatted.kind === "number" ? "text-right" : ""} ${KIND_CLASSES[formatted.kind]}`}
+    >
+      {formatted.text}
+    </span>
+  );
+}
 
 export function TableCell({
   value,
@@ -38,7 +62,7 @@ export function TableCell({
     <td
       data-value-kind={formatted.kind}
       title={formatted.title}
-      className={`max-w-xs truncate whitespace-nowrap px-3 py-2 font-mono ${KIND_CLASSES[formatted.kind]}`}
+      className={`max-w-70 truncate whitespace-nowrap px-3 py-2 font-mono text-[12px] leading-5 ${formatted.kind === "number" ? "text-right" : ""} ${KIND_CLASSES[formatted.kind]}`}
     >
       {formatted.text}
     </td>

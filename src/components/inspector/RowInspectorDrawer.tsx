@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, Copy, X } from "lucide-react";
 import type { DatasetRow } from "../../lib/parsers/types";
 import { copyTextToClipboard } from "../../components/utils/clipboard";
 import { JsonValueTree, type CopyFeedbackState } from "./JsonValueTree";
+import { btnSecondary, focusRing } from "../ui/styles";
 
 export interface InspectedRowRecord {
   rowId: string;
@@ -152,63 +154,71 @@ export function RowInspectorDrawer({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      {/* Backdrop */}
       <div
         aria-hidden="true"
         onClick={onClose}
-        className="fixed inset-0 bg-black/45 backdrop-blur-[1px] transition-opacity"
+        className="animate-fade-in fixed inset-0 bg-black/45 backdrop-blur-[2px]"
       />
 
-      {/* Right-side dialog panel */}
       <aside
         ref={drawerRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="row-inspector-title"
-        className="relative z-10 flex h-full w-full max-w-xl flex-col border-l border-border bg-surface shadow-2xl"
+        className="animate-drawer-in relative z-10 flex h-full w-full max-w-xl flex-col border-l border-border bg-surface shadow-2xl"
       >
-        <header className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
+        <header className="flex items-start justify-between gap-3 border-b border-border px-4 py-3.5 sm:px-5">
           <div className="min-w-0">
-            <p className="font-mono text-[11px] uppercase tracking-wider text-muted">
-              Row Inspector
-            </p>
+            <p className="eyebrow">Row inspector</p>
             <h2
               id="row-inspector-title"
-              className="mt-0.5 truncate text-base font-semibold text-primary"
+              className="mt-1 truncate text-[17px] font-semibold tracking-[-0.02em] text-primary"
             >
               Row{" "}
-              <span className="font-mono text-accent">
-                #{activeRecord.rowId}
+              <span className="font-mono font-medium text-accent">
+                {activeRecord.sourceIndex !== undefined
+                  ? activeRecord.sourceIndex + 1
+                  : `#${activeRecord.rowId}`}
               </span>
             </h2>
-            {activeRecord.sourceIndex !== undefined && (
-              <p className="mt-0.5 text-xs text-muted">
-                Source index: {activeRecord.sourceIndex}
-              </p>
-            )}
+            <p className="mt-0.5 truncate font-mono text-[10.5px] text-muted">
+              {activeRecord.sourceIndex !== undefined
+                ? `source index ${activeRecord.sourceIndex} · id ${activeRecord.rowId}`
+                : `id ${activeRecord.rowId}`}
+            </p>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
               onClick={() => void handleCopyFullRow()}
               aria-label={`Copy complete JSON for row ${activeRecord.rowId}`}
-              className="rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:border-accent hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className={`${btnSecondary} h-8 text-xs`}
             >
-              {rowFeedbackActive
-                ? copyFeedback.status === "copied"
-                  ? "Copied JSON"
-                  : "Copy failed"
-                : "Copy JSON"}
+              {rowFeedbackActive ? (
+                copyFeedback.status === "copied" ? (
+                  <>
+                    <Check size={13} aria-hidden="true" />
+                    Copied JSON
+                  </>
+                ) : (
+                  "Copy failed"
+                )
+              ) : (
+                <>
+                  <Copy size={13} aria-hidden="true" />
+                  Copy JSON
+                </>
+              )}
             </button>
             <button
               ref={closeButtonRef}
               type="button"
               onClick={onClose}
               aria-label={`Close row inspector for row ${activeRecord.rowId}`}
-              className="rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:border-accent hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface text-primary transition-colors hover:border-border-strong hover:bg-raised ${focusRing}`}
             >
-              Close
+              <X size={16} aria-hidden="true" />
             </button>
           </div>
         </header>
@@ -217,17 +227,17 @@ export function RowInspectorDrawer({
           <div
             role="status"
             aria-live="polite"
-            className={`mx-5 mt-3 rounded-lg border px-3 py-1.5 text-xs ${
+            className={`mx-4 mt-3 rounded-md border px-3 py-1.5 text-xs sm:mx-5 ${
               copyFeedback.status === "copied"
-                ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                : "border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                ? "border-success/35 bg-success/10 text-success"
+                : "border-danger/35 bg-danger/10 text-danger"
             }`}
           >
             {copyFeedback.message}
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto px-5 py-4">
+        <div className="scroll-slim flex-1 overflow-y-auto px-4 py-4 sm:px-5">
           {children ?? (
             <JsonValueTree
               key={`${activeRecord.rowId}-${activeRecord.sourceIndex ?? ""}`}
@@ -238,6 +248,13 @@ export function RowInspectorDrawer({
             />
           )}
         </div>
+
+        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-raised/40 px-4 py-2.5 font-mono text-[10px] text-muted sm:px-5">
+          <span>Esc closes · Tab stays inside the inspector</span>
+          <span>
+            {Object.keys(activeRecord.row).length} fields · {activeRecord.rowId}
+          </span>
+        </footer>
       </aside>
     </div>
   );

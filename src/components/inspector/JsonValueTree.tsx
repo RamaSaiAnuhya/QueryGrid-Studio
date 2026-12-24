@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Check, ChevronDown, ChevronRight, Copy } from "lucide-react";
 import { copyTextToClipboard } from "../../components/utils/clipboard";
 
 export type CopyTargetKind = "value" | "path" | "row";
@@ -64,37 +65,40 @@ function formatPrimitive(value: unknown): {
   if (typeof value === "string") {
     return {
       text: JSON.stringify(value),
-      toneClass: "text-emerald-700 dark:text-emerald-300",
+      toneClass: "text-success",
       kind: "string",
     };
   }
   if (typeof value === "number" || typeof value === "bigint") {
     return {
       text: String(value),
-      toneClass: "text-sky-700 dark:text-sky-300",
+      toneClass: "text-accent",
       kind: typeof value,
     };
   }
   if (typeof value === "boolean") {
     return {
       text: String(value),
-      toneClass: "text-amber-700 dark:text-amber-300",
+      toneClass: "text-warning",
       kind: "boolean",
     };
   }
   if (value === undefined) {
     return {
       text: "undefined",
-      toneClass: "text-muted italic",
+      toneClass: "text-faint italic",
       kind: "undefined",
     };
   }
   return {
     text: String(value),
-    toneClass: "text-purple-700 dark:text-purple-300",
+    toneClass: "text-muted",
     kind: typeof value,
   };
 }
+
+const copyButtonClass =
+  "inline-flex h-5 items-center gap-1 rounded border border-border bg-surface px-1.5 font-sans text-[10px] font-medium text-muted transition-colors hover:border-accent hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
 export function JsonValueTree({
   value,
@@ -137,11 +141,11 @@ export function JsonValueTree({
     return (
       <span
         className={`mr-1.5 font-mono text-xs ${
-          isIndex ? "text-muted" : "font-medium text-primary"
+          isIndex ? "text-faint" : "font-medium text-primary"
         }`}
       >
         {label}
-        {!isIndex && <span className="text-muted">:</span>}
+        {!isIndex && <span className="text-faint">:</span>}
       </span>
     );
   };
@@ -155,21 +159,32 @@ export function JsonValueTree({
       activeFeedback?.targetKey === pathCopyKey ? activeFeedback : null;
 
     return (
-      <span className="ml-auto inline-flex shrink-0 items-center gap-1 opacity-80 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+      <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
         <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();
             void triggerCopy("value", serializeValueForCopy(value));
           }}
-          className="rounded border border-border bg-background px-1.5 py-0.5 font-sans text-[10px] font-medium text-muted transition-colors hover:border-accent hover:text-primary"
+          className={copyButtonClass}
           title={`Copy value for ${nodePath}`}
+          aria-label={`Copy value for ${nodePath}`}
         >
-          {valueState
-            ? valueState.status === "copied"
-              ? "Copied val"
-              : "Failed"
-            : "Copy val"}
+          {valueState ? (
+            valueState.status === "copied" ? (
+              <>
+                <Check size={10} aria-hidden="true" />
+                Copied
+              </>
+            ) : (
+              "Failed"
+            )
+          ) : (
+            <>
+              <Copy size={10} aria-hidden="true" />
+              Value
+            </>
+          )}
         </button>
         <button
           type="button"
@@ -177,14 +192,25 @@ export function JsonValueTree({
             e.stopPropagation();
             void triggerCopy("path", nodePath);
           }}
-          className="rounded border border-border bg-background px-1.5 py-0.5 font-sans text-[10px] font-medium text-muted transition-colors hover:border-accent hover:text-primary"
+          className={copyButtonClass}
           title={`Copy path ${nodePath}`}
+          aria-label={`Copy path ${nodePath}`}
         >
-          {pathState
-            ? pathState.status === "copied"
-              ? "Copied path"
-              : "Failed"
-            : "Copy path"}
+          {pathState ? (
+            pathState.status === "copied" ? (
+              <>
+                <Check size={10} aria-hidden="true" />
+                Copied
+              </>
+            ) : (
+              "Failed"
+            )
+          ) : (
+            <>
+              <Copy size={10} aria-hidden="true" />
+              Path
+            </>
+          )}
         </button>
       </span>
     );
@@ -192,9 +218,9 @@ export function JsonValueTree({
 
   if (value === null) {
     return (
-      <div className="group flex items-center gap-2 py-0.5 font-mono text-xs">
+      <div className="group flex items-center gap-2 rounded px-1 py-0.5 font-mono text-xs hover:bg-raised/60">
         {renderLabel()}
-        <span className="rounded bg-zinc-500/15 px-1.5 py-0.5 text-[11px] font-medium text-zinc-600 dark:text-zinc-300">
+        <span className="rounded border border-border bg-raised px-1.5 py-0.5 text-[10.5px] text-faint">
           null
         </span>
         {renderCopyActions()}
@@ -205,12 +231,14 @@ export function JsonValueTree({
   if (!isContainer) {
     const primitive = formatPrimitive(value);
     return (
-      <div className="group flex flex-wrap items-baseline gap-1.5 py-0.5 font-mono text-xs">
+      <div className="group flex flex-wrap items-baseline gap-1.5 rounded px-1 py-0.5 font-mono text-xs hover:bg-raised/60">
         {renderLabel()}
         <span className={`break-all ${primitive.toneClass}`}>
           {primitive.text}
         </span>
-        <span className="text-[10px] text-muted/80">{primitive.kind}</span>
+        <span className="font-sans text-[10px] text-faint">
+          {primitive.kind}
+        </span>
         {renderCopyActions()}
       </div>
     );
@@ -219,7 +247,7 @@ export function JsonValueTree({
   const objectRef = value as object;
   if (ancestors?.has(objectRef)) {
     return (
-      <div className="group flex items-center gap-1.5 py-0.5 font-mono text-xs text-amber-700 dark:text-amber-300">
+      <div className="group flex items-center gap-1.5 rounded px-1 py-0.5 font-mono text-xs text-warning">
         {renderLabel()}
         <span>[Circular reference]</span>
         {renderCopyActions()}
@@ -242,9 +270,9 @@ export function JsonValueTree({
 
   if (depth >= maxDepth) {
     return (
-      <div className="group flex items-center gap-2 py-0.5 font-mono text-xs">
+      <div className="group flex items-center gap-2 rounded px-1 py-0.5 font-mono text-xs">
         {renderLabel()}
-        <span className="rounded border border-border bg-background px-1.5 py-0.5 text-[11px] text-muted">
+        <span className="rounded border border-border bg-raised px-1.5 py-0.5 text-[10.5px] text-muted">
           {summary} · max depth reached
         </span>
         {renderCopyActions()}
@@ -257,27 +285,31 @@ export function JsonValueTree({
 
   return (
     <div className="py-0.5">
-      <div className="group flex items-center gap-1.5">
+      <div className="group flex items-center gap-1.5 rounded px-1 py-0.5 hover:bg-raised/60">
         <button
           type="button"
           aria-expanded={isExpanded}
           onClick={() => setIsExpanded((prev) => !prev)}
-          className="inline-flex min-w-0 items-center gap-1.5 rounded px-1 py-0.5 text-left font-mono text-xs text-primary transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="inline-flex min-w-0 items-center gap-1.5 rounded text-left font-mono text-xs text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <span
             aria-hidden="true"
-            className="inline-block w-3 text-center text-[10px] text-muted"
+            className="inline-flex w-3 shrink-0 items-center justify-center text-muted"
           >
-            {isExpanded ? "▾" : "▸"}
+            {isExpanded ? (
+              <ChevronDown size={11} />
+            ) : (
+              <ChevronRight size={11} />
+            )}
           </span>
           {renderLabel()}
-          <span className="rounded border border-border bg-background px-1.5 py-0.5 text-[10px] text-muted">
+          <span className="rounded border border-border bg-raised px-1.5 py-0.5 text-[10px] text-muted">
             {summary}
           </span>
         </button>
 
         {!isExpanded && entries.length === 0 && (
-          <span className="font-mono text-[11px] text-muted">
+          <span className="font-mono text-[11px] text-faint">
             {isArray ? "[]" : "{}"}
           </span>
         )}
@@ -286,7 +318,7 @@ export function JsonValueTree({
       </div>
 
       {isExpanded && entries.length > 0 && (
-        <div className="ml-2.5 mt-1 space-y-0.5 border-l border-border pl-3">
+        <div className="ml-2 mt-0.5 space-y-0.5 border-l border-border pl-3">
           {entries.map(([entryLabel, entryValue, segment]) => (
             <JsonValueTree
               key={`${depth}-${entryLabel}`}

@@ -6,7 +6,7 @@ import {
   useLocation,
   useNavigate,
 } from "react-router-dom";
-import { Header, type NavItem } from "./components/layout/AppHeader";
+import { Header } from "./components/layout/AppHeader";
 import { HelpPage } from "./pages/HelpPage";
 import { AboutPage } from "./pages/AboutPage";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -18,6 +18,16 @@ import Sidebar from "./components/layout/Sidebar";
 import { DatasetProvider } from "./context/DatasetContext";
 import { useDataset } from "./context/useDataset";
 import type { ParsedDataset } from "./lib/parsers/types";
+
+const PAGE_TITLES: Record<string, string> = {
+  "/": "Dashboard",
+  "/import": "Import & inspect",
+  "/sample-datasets": "Sample datasets",
+  "/recent": "Recent datasets",
+  "/settings": "Settings",
+  "/help": "Help",
+  "/about": "About",
+};
 
 function Layout() {
   const { pathname } = useLocation();
@@ -44,23 +54,16 @@ function Layout() {
     };
   }, [sidebarOpen]);
 
-  const navItems: NavItem[] = [
-    { label: "Help", href: "/help", active: pathname === "/help" },
-    { label: "About", href: "/about", active: pathname === "/about" },
-  ];
-
   const handleLoadSample = (dataset: ParsedDataset) => {
     setDataset(dataset);
     navigate("/import");
   };
 
+  const pageTitle = PAGE_TITLES[pathname] ?? "QueryGrid Studio";
+
   return (
-    <div className="flex min-h-screen flex-row bg-background text-primary transition-colors">
-      <Sidebar
-        title="QueryGrid Studio"
-        isOpen={sidebarOpen}
-        onClose={() => setSidebarOpen(false)}
-      />
+    <div className="flex min-h-screen bg-background text-primary">
+      <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
       <div
         ref={contentPaneRef}
@@ -68,57 +71,41 @@ function Layout() {
           sidebarOpen ? "max-lg:pointer-events-none max-lg:select-none" : ""
         }`}
       >
-        <div className="flex items-center border-b border-border bg-surface">
-          <button
-            type="button"
-            onClick={() => setSidebarOpen(true)}
-            aria-label="Open sidebar"
-            className="ml-3 rounded-md p-2 text-muted transition-colors hover:bg-background hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface lg:hidden"
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              className="h-6 w-6"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M4 6h16M4 12h16M4 18h16"
-              />
-            </svg>
-          </button>
+        <Header
+          title={pageTitle}
+          dataset={activeDataset?.sourceName}
+          onOpenSidebar={() => setSidebarOpen(true)}
+        />
 
-          <div className="min-w-0 flex-1">
-            <Header
-              dataset={activeDataset?.sourceName ?? "No Dataset Loaded"}
-              items={navItems}
-            />
-          </div>
-        </div>
-
-        <main className="flex-1 overflow-y-auto px-6 py-8">
-          <div className="mx-auto max-w-7xl">
-            <Routes>
-              <Route path="/" element={<DashboardPage />} />
-              <Route path="/import" element={<ImportDataPage />} />
-              <Route
-                path="/sample-datasets"
-                element={
-                  <SampleDatasetsPage
-                    onLoadSample={handleLoadSample}
-                    onParseError={recordImportError}
-                  />
-                }
-              />
-              <Route path="/recent" element={<RecentDatasetsPage />} />
-              <Route path="/settings" element={<SettingsPage />} />
-              <Route path="/help" element={<HelpPage />} />
-              <Route path="/about" element={<AboutPage />} />
-            </Routes>
+        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          <div className="mx-auto w-full max-w-360">
+            <div key={pathname} className="page-enter">
+              <Routes>
+                <Route
+                  path="/"
+                  element={
+                    <DashboardPage
+                      onLoadSample={handleLoadSample}
+                      onParseError={recordImportError}
+                    />
+                  }
+                />
+                <Route path="/import" element={<ImportDataPage />} />
+                <Route
+                  path="/sample-datasets"
+                  element={
+                    <SampleDatasetsPage
+                      onLoadSample={handleLoadSample}
+                      onParseError={recordImportError}
+                    />
+                  }
+                />
+                <Route path="/recent" element={<RecentDatasetsPage />} />
+                <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/help" element={<HelpPage />} />
+                <Route path="/about" element={<AboutPage />} />
+              </Routes>
+            </div>
           </div>
         </main>
       </div>

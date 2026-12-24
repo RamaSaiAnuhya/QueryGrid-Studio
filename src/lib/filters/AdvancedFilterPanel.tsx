@@ -1,4 +1,11 @@
 import { useMemo, useState } from "react";
+import {
+  ArrowLeftRight,
+  ChevronDown,
+  Plus,
+  SlidersHorizontal,
+  Trash2,
+} from "lucide-react";
 import type { ColumnMetadata } from "../../lib/data/columnMetadata";
 import {
   createConditionNode,
@@ -21,6 +28,7 @@ import {
 import type { ColumnFilterRule } from "../../lib/table/columnFilters";
 import { FilterConditionRow } from "./FilterConditionRow";
 import { FilterPresetsBar } from "./FilterPresetsBar";
+import { btnSm, focusRing } from "../../components/ui/styles";
 
 export interface AdvancedFilterPanelProps {
   columns: string[];
@@ -123,81 +131,90 @@ function FilterGroupSection({
   const nextCombinator: FilterCombinator =
     group.combinator === "AND" ? "OR" : "AND";
   const hasExecutable = hasAnyExecutableNode(group, validations);
+  const isNested = depth > 0;
 
   return (
     <div
-      className={`space-y-2.5 rounded-lg border p-3 ${
-        depth === 0
-          ? "border-border bg-background/40"
-          : "ml-3 border-dashed border-border/80 bg-surface/60"
-      } ${isGroupEnabled ? "opacity-100" : "opacity-60"}`}
+      className={`${isNested ? "relative border-l-2 border-border-strong/70 pl-3 sm:pl-4" : ""} ${
+        isGroupEnabled ? "" : "opacity-55"
+      }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs">
-          <label className="inline-flex items-center gap-1.5 text-muted">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <label
+            className="inline-flex cursor-pointer items-center"
+            title="Enable or disable this group"
+          >
             <input
               type="checkbox"
               checked={isGroupEnabled}
               onChange={() => onToggleEnabled(group.id)}
-              aria-label={`Enable ${group.combinator} filter group`}
               className="h-3.5 w-3.5 rounded border-border accent-accent"
             />
+            <span className="sr-only">Enable filter group</span>
           </label>
 
           <button
             type="button"
             onClick={() => onToggleCombinator(group.id)}
-            className="rounded-md border border-accent/40 bg-accent/10 px-2.5 py-1 font-mono text-[11px] font-semibold text-accent transition-colors hover:bg-accent/20"
-            title="Switch between AND and OR"
+            title={`Switch to ${nextCombinator}`}
+            aria-label={`Group joins conditions with ${group.combinator}. Click to switch to ${nextCombinator}.`}
+            className={`inline-flex h-6 items-center gap-1.5 rounded-md border border-accent/40 bg-accent/10 px-2 font-mono text-[10.5px] font-semibold uppercase tracking-[0.08em] text-accent transition-colors hover:bg-accent/15 ${focusRing}`}
           >
+            <ArrowLeftRight size={11} aria-hidden="true" />
             {group.combinator}
           </button>
-          <span className="text-[11px] text-muted">
+
+          <span className="text-[11.5px] text-muted">
             {group.combinator === "AND"
-              ? "Match all conditions in group"
-              : "Match any condition in group"}
+              ? "Match all conditions"
+              : "Match any condition"}
             {group.nodes.length === 0
-              ? " · empty (matches all rows)"
+              ? " · empty, matches every row"
               : depth > 0 && !hasExecutable
-                ? " · incomplete (ignored by parent)"
+                ? " · incomplete, ignored by parent"
                 : ""}
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        <div className="flex flex-wrap items-center gap-1">
           <button
             type="button"
             onClick={() => onAddCondition(group.id)}
-            className="rounded-md border border-border bg-surface px-2.5 py-1 font-medium text-primary transition-colors hover:border-accent hover:text-accent"
+            className={btnSm}
           >
-            + Condition
+            <Plus size={12} aria-hidden="true" />
+            Condition
           </button>
           <button
             type="button"
             onClick={() => onAddGroup(group.id)}
-            className="rounded-md border border-border bg-surface px-2.5 py-1 font-medium text-muted transition-colors hover:bg-background hover:text-primary"
+            className={btnSm}
           >
-            + Group
+            <Plus size={12} aria-hidden="true" />
+            Group
           </button>
           {canRemoveSelf && (
             <button
               type="button"
               onClick={() => onRemoveNode(group.id)}
-              className="rounded-md border border-transparent px-2 py-1 text-muted transition-colors hover:border-rose-500/50 hover:text-rose-600 dark:hover:text-rose-400"
+              aria-label="Remove this group"
+              title="Remove group"
+              className={`inline-flex h-7 w-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-danger/10 hover:text-danger ${focusRing}`}
             >
-              Remove Group
+              <Trash2 size={13} aria-hidden="true" />
             </button>
           )}
         </div>
       </div>
 
       {group.nodes.length === 0 ? (
-        <p className="rounded-md border border-dashed border-border px-3 py-2 text-[11px] text-muted">
-          No conditions in this group. Add a condition or nested group, or leave
-          empty to include all rows.
+        <p className="mt-2 rounded-md border border-dashed border-border px-3 py-2 text-[11.5px] text-muted">
+          No conditions in this group. Add a condition or nested group — an
+          empty group includes every row.
         </p>
       ) : (
-        <div className="space-y-2">
+        <div className="mt-2 space-y-2">
           {group.nodes.map((node) => {
             if (isFilterGroup(node)) {
               return (
@@ -233,13 +250,6 @@ function FilterGroupSection({
           })}
         </div>
       )}
-
-      {depth === 0 && group.nodes.length > 1 && (
-        <p className="text-[11px] text-muted">
-          Tip: click <span className="font-mono">{group.combinator}</span> to
-          toggle to <span className="font-mono">{nextCombinator}</span>.
-        </p>
-      )}
     </div>
   );
 }
@@ -259,6 +269,11 @@ export function AdvancedFilterPanel({
   const validations = useMemo(
     () => validateFilterGroup(expression.root, { availableColumns: columns }),
     [expression.root, columns],
+  );
+
+  const activeConditionCount = useMemo(
+    () => Object.values(validations).filter((v) => v.executable).length,
+    [validations],
   );
 
   const defaultConditionForDataset = (): FilterConditionNode => {
@@ -353,31 +368,46 @@ export function AdvancedFilterPanel({
     legacyColumnFilters && Object.keys(legacyColumnFilters).length > 0;
 
   return (
-    <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section className="overflow-hidden rounded-xl border border-border bg-surface">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-4">
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             aria-expanded={isOpen}
+            aria-controls="advanced-filter-body"
             onClick={() => setIsOpen((prev) => !prev)}
-            className="rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:border-accent hover:text-accent"
+            className={`inline-flex h-8 items-center gap-2 rounded-md border border-border bg-surface px-2.5 text-xs font-medium text-primary transition-colors hover:border-accent hover:text-accent ${focusRing}`}
           >
-            {isOpen ? "Hide Advanced Filters" : "Advanced Filters"}
+            <SlidersHorizontal size={14} aria-hidden="true" />
+            Advanced filters
+            {activeConditionCount > 0 && (
+              <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-sm bg-mark px-1 font-mono text-[10px] font-semibold text-mark-ink">
+                {activeConditionCount}
+              </span>
+            )}
+            <ChevronDown
+              size={14}
+              aria-hidden="true"
+              className={`transition-transform duration-150 ${
+                isOpen ? "rotate-180" : ""
+              }`}
+            />
           </button>
 
-          <span className="font-mono text-xs text-muted">
-            {matchedCount} / {totalCount} rows match
+          <span className="font-mono text-[11px] text-muted">
+            <span className="text-primary">{matchedCount}</span> / {totalCount}{" "}
+            rows match
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {hasLegacyFilters && (
             <button
               type="button"
               onClick={handleImportColumnFilters}
-              className="rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium text-muted transition-colors hover:text-primary"
+              className={btnSm}
             >
-              Import Column Filters
+              Import column filters
             </button>
           )}
           <button
@@ -386,15 +416,18 @@ export function AdvancedFilterPanel({
               onClearAll();
               onExpressionChange(createEmptyExpression("AND"));
             }}
-            className="rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium text-muted transition-colors hover:text-primary"
+            className={`${btnSm} border-transparent bg-transparent text-muted hover:border-border`}
           >
-            Reset Filters
+            Reset filters
           </button>
         </div>
       </div>
 
       {isOpen && (
-        <div className="space-y-3 pt-1">
+        <div
+          id="advanced-filter-body"
+          className="space-y-3 border-t border-border bg-raised/50 p-3 sm:p-4"
+        >
           <FilterPresetsBar
             currentExpression={expression}
             availableColumns={columns}

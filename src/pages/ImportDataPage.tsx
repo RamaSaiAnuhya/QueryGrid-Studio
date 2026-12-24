@@ -1,4 +1,15 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type KeyboardEvent } from "react";
+import { Link } from "react-router-dom";
+import {
+  AlertTriangle,
+  ChartColumn,
+  ChevronDown,
+  ClipboardPaste,
+  Columns3,
+  ShieldCheck,
+  Table2,
+  Trash2,
+} from "lucide-react";
 import FileUpload from "../components/import/FileUpload";
 import PasteDataDialog from "../components/import/PasteDataDialog";
 import SchemaPanel from "../components/schema/SchemaPanel";
@@ -44,8 +55,35 @@ import {
   type ExportColumnScope,
   type ExportFormat,
 } from "../lib/export";
+import { PageHeader } from "../components/common/PageHeader";
+import {
+  btnGhost,
+  btnSecondary,
+  chip,
+  focusRing,
+  panel,
+} from "../components/ui/styles";
 
 type PreviewMode = "table" | "json";
+type WorkbenchTab = "data" | "schema" | "stats" | "quality";
+
+const TAB_IDS: WorkbenchTab[] = ["data", "schema", "stats", "quality"];
+
+const IMPORT_STEPS = [
+  {
+    title: "Read",
+    detail: "The file is read straight from disk in this tab and BOM-stripped.",
+  },
+  {
+    title: "Parse",
+    detail: "CSV rows or JSON records go through the shared parser pipeline.",
+  },
+  {
+    title: "Workbench",
+    detail:
+      "Profile types, filter rows, inspect records and export the result.",
+  },
+];
 
 export function ImportDataPage() {
   const {
@@ -61,6 +99,7 @@ export function ImportDataPage() {
 
   const [isPasteOpen, setIsPasteOpen] = useState(false);
   const [previewMode, setPreviewMode] = useState<PreviewMode>("table");
+  const [activeTab, setActiveTab] = useState<WorkbenchTab>("data");
   const [engineByDataset, setEngineByDataset] = useState<
     Record<string, TableEngine>
   >({});
@@ -119,6 +158,7 @@ export function ImportDataPage() {
     setQualityRowIdFilter(new Set(rowIds));
     setQualityFilterLabel(findingTitle);
     setQualityFilterDatasetKey(datasetKey);
+    setActiveTab("data");
   };
 
   const handleClearQualityFilter = () => {
@@ -130,6 +170,7 @@ export function ImportDataPage() {
   const clearDataset = () => {
     handleClearQualityFilter();
     clearDatasetFromContext();
+    setActiveTab("data");
   };
 
   const tableEngine: TableEngine = activeDataset
@@ -438,42 +479,470 @@ export function ImportDataPage() {
     dropKey(setSelectedRowByDataset);
   };
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-primary">Import Data</h1>
-          <p className="mt-1 text-sm text-muted">
-            Upload a .csv or .json file, or paste raw data into the shared
-            parser pipeline.
-          </p>
-        </div>
+  const handleTabKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+    current: WorkbenchTab,
+  ) => {
+    const index = TAB_IDS.indexOf(current);
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") {
+      nextIndex = (index + 1) % TAB_IDS.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = (index - 1 + TAB_IDS.length) % TAB_IDS.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = TAB_IDS.length - 1;
+    }
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextTab = TAB_IDS[nextIndex];
+    setActiveTab(nextTab);
+    window.requestAnimationFrame(() => {
+      document.getElementById(`workbench-tab-${nextTab}`)?.focus();
+    });
+  };
 
-        <div className="flex items-center gap-2.5">
-          {activeDataset && (
+  const tabs: Array<{
+    id: WorkbenchTab;
+    label: string;
+    icon: typeof Table2;
+    badge?: string;
+    badgeTone?: string;
+  }> = [
+    { id: "data", label: "Data", icon: Table2 },
+    {
+      id: "schema",
+      label: "Schema",
+      icon: Columns3,
+      badge: activeDataset ? String(activeDataset.columns.length) : undefined,
+    },
+    { id: "stats", label: "Statistics", icon: ChartColumn },
+    {
+      id: "quality",
+      label: "Quality",
+      icon: ShieldCheck,
+      badge: activeDataset ? String(qualityReport.findings.length) : undefined,
+      badgeTone: qualityReport.findings.some(
+        (finding) => finding.severity === "error",
+      )
+        ? "bg-danger/15 text-danger"
+        : undefined,
+    },
+  ];
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow="Workspace / Import & inspect"
+        title={
+          activeDataset ? (
+            <span className="wrap-break-word">{activeDataset.sourceName}</span>
+          ) : (
+            "Import data"
+          )
+        }
+        description={
+          activeDataset ? (
+            <>
+              Active dataset · {activeDataset.format.toUpperCase()} ·{" "}
+              {activeDataset.rowCount.toLocaleString()} rows ·{" "}
+              {activeDataset.columns.length} columns. Drop a new file to replace
+              it, or keep working below.
+            </>
+          ) : (
+            "Load a CSV or JSON file, or paste raw rows. Everything is parsed, profiled, filtered and exported locally in this tab."
+          )
+        }
+        actions={
+          <>
             <button
               type="button"
-              onClick={clearDataset}
-              className="rounded-lg border border-border bg-surface px-3.5 py-2 text-sm font-medium text-muted transition-colors hover:bg-background hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              onClick={() => setIsPasteOpen(true)}
+              className={btnSecondary}
             >
-              Clear Dataset
+              <ClipboardPaste size={15} aria-hidden="true" />
+              Paste data
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setIsPasteOpen(true)}
-            className="rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-primary transition-colors hover:border-accent hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-          >
-            Paste Data
-          </button>
-        </div>
-      </div>
-
-      <FileUpload
-        onDatasetParsed={setDataset}
-        onParseError={recordImportError}
-        onPhaseChange={setImportPhase}
+            {activeDataset && (
+              <button type="button" onClick={clearDataset} className={btnGhost}>
+                <Trash2 size={15} aria-hidden="true" />
+                Clear dataset
+              </button>
+            )}
+          </>
+        }
       />
+
+      {!activeDataset && (
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+          <FileUpload
+            onDatasetParsed={setDataset}
+            onParseError={recordImportError}
+            onPhaseChange={setImportPhase}
+          />
+
+          <aside className={`${panel} space-y-5 p-4 sm:p-5`}>
+            <div>
+              <p className="eyebrow">Pipeline</p>
+              <ol className="mt-3 space-y-3">
+                {IMPORT_STEPS.map((step, index) => (
+                  <li key={step.title} className="flex gap-3">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border bg-raised font-mono text-[10px] font-medium text-muted">
+                      {String(index + 1).padStart(2, "0")}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-[12.5px] font-medium text-primary">
+                        {step.title}
+                      </span>
+                      <span className="block text-pretty text-[11.5px] leading-relaxed text-muted">
+                        {step.detail}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+
+            <div className="border-t border-border pt-4">
+              <p className="eyebrow">Accepted files</p>
+              <dl className="mt-2 space-y-1.5 font-mono text-[11px]">
+                <div className="flex items-baseline justify-between gap-3">
+                  <dt className="font-medium text-primary">.csv</dt>
+                  <dd className="text-muted">comma-separated values</dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-3">
+                  <dt className="font-medium text-primary">.json</dt>
+                  <dd className="text-muted">arrays or objects</dd>
+                </div>
+              </dl>
+            </div>
+
+            <div className="border-t border-border pt-4">
+              <p className="text-[12px] leading-relaxed text-muted">
+                No file handy?{" "}
+                <Link
+                  to="/sample-datasets"
+                  className={`rounded font-medium text-accent hover:underline ${focusRing}`}
+                >
+                  Open a sample dataset
+                </Link>{" "}
+                to see the workbench in action.
+              </p>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {activeDataset && (
+        <>
+          <FileUpload
+            compact
+            onDatasetParsed={setDataset}
+            onParseError={recordImportError}
+            onPhaseChange={setImportPhase}
+          />
+
+          {importPhase === "error" && lastError && (
+            <p className="rounded-lg border border-warning/35 bg-warning/10 px-3.5 py-2.5 text-xs text-warning">
+              Kept previously loaded dataset{" "}
+              <span className="font-mono font-medium">
+                {activeDataset.sourceName}
+              </span>{" "}
+              because the latest import failed.
+            </p>
+          )}
+
+          <DatasetSummaryCards
+            totalRecords={activeDataset.rowCount}
+            totalColumns={activeDataset.columns.length}
+            matchingRecords={pipelineRows.length}
+            evaluatedRecords={activeDataset.rowCount}
+          />
+
+          <div
+            role="tablist"
+            aria-label="Dataset views"
+            className="scroll-slim -mx-1 flex gap-1 overflow-x-auto border-b border-border px-1"
+          >
+            {tabs.map((tab) => {
+              const isActive = activeTab === tab.id;
+              const Icon = tab.icon;
+              return (
+                <button
+                  key={tab.id}
+                  id={`workbench-tab-${tab.id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  aria-controls={`workbench-panel-${tab.id}`}
+                  tabIndex={isActive ? 0 : -1}
+                  onClick={() => setActiveTab(tab.id)}
+                  onKeyDown={(event) => handleTabKeyDown(event, tab.id)}
+                  className={`relative inline-flex h-10 shrink-0 items-center gap-2 rounded-t-md px-3 text-[13px] transition-colors ${focusRing} ${
+                    isActive
+                      ? "font-semibold text-primary"
+                      : "font-medium text-muted hover:bg-raised/60 hover:text-primary"
+                  }`}
+                >
+                  <Icon
+                    size={15}
+                    aria-hidden="true"
+                    className={isActive ? "text-accent" : "text-faint"}
+                  />
+                  {tab.label}
+                  {tab.badge !== undefined && (
+                    <span
+                      className={`rounded-sm px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none ${
+                        isActive && !tab.badgeTone
+                          ? "bg-mark font-semibold text-mark-ink"
+                          : (tab.badgeTone ?? "bg-raised text-muted")
+                      }`}
+                    >
+                      {tab.badge}
+                    </span>
+                  )}
+                  {isActive && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-accent"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div
+            id="workbench-panel-data"
+            role="tabpanel"
+            aria-labelledby="workbench-tab-data"
+            hidden={activeTab !== "data"}
+            className={`space-y-3 ${activeTab !== "data" ? "hidden" : ""}`}
+          >
+            <ExportControls
+              filteredRowCount={exportRows.length}
+              totalRowCount={activeDataset.rowCount}
+              allColumnCount={activeDataset.columns.length}
+              visibleColumnCount={visibleColumns.length}
+              columnScope={exportColumnScope}
+              onColumnScopeChange={setExportColumnScope}
+              onExport={handleExport}
+              disabled={
+                exportColumnScope === "visible" && visibleColumns.length === 0
+              }
+              viewToggle={
+                hasRawRecords ? (
+                  <div
+                    role="group"
+                    aria-label="Dataset preview mode"
+                    className="inline-flex rounded-lg border border-border bg-raised p-0.5"
+                  >
+                    {(
+                      [
+                        { id: "table", label: "Table" },
+                        { id: "json", label: "Raw JSON" },
+                      ] as Array<{ id: PreviewMode; label: string }>
+                    ).map((mode) => (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        aria-pressed={effectivePreviewMode === mode.id}
+                        onClick={() => setPreviewMode(mode.id)}
+                        className={`h-7 rounded-md px-2.5 text-[11px] font-medium transition-colors ${focusRing} ${
+                          effectivePreviewMode === mode.id
+                            ? "bg-surface text-primary shadow-sm"
+                            : "text-muted hover:text-primary"
+                        }`}
+                      >
+                        {mode.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : undefined
+              }
+            />
+
+            {hasActiveQualityFilter && effectiveQualityFilterLabel && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-accent/30 bg-accent/8 px-3.5 py-2.5">
+                <p className="text-xs text-primary">
+                  <span className="eyebrow mr-2 text-accent">Scoped</span>
+                  Quality filter active:{" "}
+                  <span className="font-semibold">
+                    {effectiveQualityFilterLabel}
+                  </span>{" "}
+                  <span className="font-mono text-muted">
+                    · {pipelineRows.length} matching rows
+                  </span>
+                </p>
+                <button
+                  type="button"
+                  onClick={handleClearQualityFilter}
+                  className={`rounded px-1.5 py-0.5 text-xs font-semibold text-accent hover:underline ${focusRing}`}
+                >
+                  Clear quality filter
+                </button>
+              </div>
+            )}
+
+            {leadingZeroColumns.length > 0 && (
+              <p className="rounded-lg border border-border bg-raised px-3.5 py-2.5 font-mono text-[11px] text-muted">
+                Leading-zero identifiers preserved as strings in:{" "}
+                <span className="text-primary">
+                  {leadingZeroColumns.join(", ")}
+                </span>
+              </p>
+            )}
+
+            {activeDataset.warnings.length > 0 && (
+              <details className="group rounded-lg border border-warning/35 bg-warning/10 px-3.5 py-2.5 text-xs text-warning">
+                <summary className="flex cursor-pointer list-none items-center gap-2 font-medium marker:hidden">
+                  <AlertTriangle size={14} aria-hidden="true" />
+                  {activeDataset.warnings.length} parser warning
+                  {activeDataset.warnings.length === 1 ? "" : "s"}
+                  <ChevronDown
+                    size={13}
+                    aria-hidden="true"
+                    className="ml-auto transition-transform group-open:rotate-180"
+                  />
+                </summary>
+                <ul className="mt-2 list-disc space-y-1 pl-5 opacity-90">
+                  {activeDataset.warnings.map((warning, idx) => (
+                    <li key={`${activeDataset.sourceName}-${idx}-${warning}`}>
+                      {warning}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+
+            {effectivePreviewMode === "json" && hasRawRecords ? (
+              <section className={`${panel} overflow-hidden`}>
+                <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
+                  <div>
+                    <p className="eyebrow">Raw JSON</p>
+                    <h2 className="mt-0.5 text-[15px] font-semibold tracking-[-0.01em] text-primary">
+                      First {Math.min(5, activeDataset.rawRecords?.length ?? 0)}{" "}
+                      source records
+                    </h2>
+                  </div>
+                  <span className={chip}>unmodified parser output</span>
+                </header>
+                <pre className="scroll-slim max-h-120 overflow-auto p-4 font-mono text-[11.5px] leading-relaxed text-primary">
+                  {JSON.stringify(
+                    activeDataset.rawRecords?.slice(0, 5),
+                    null,
+                    2,
+                  )}
+                </pre>
+              </section>
+            ) : visibleColumns.length > 0 ? (
+              <>
+                <AdvancedFilterPanel
+                  columns={activeDataset.columns}
+                  metadataByColumn={metadataByColumn}
+                  expression={filterExpression}
+                  onExpressionChange={handleExpressionChange}
+                  legacyColumnFilters={columnFilters}
+                  matchedCount={pipelineRows.length}
+                  totalCount={activeDataset.rowCount}
+                  onClearAll={handleClearAllFilters}
+                />
+
+                <TableEngineSwitch
+                  engine={tableEngine}
+                  onEngineChange={handleEngineChange}
+                  columns={
+                    tableEngine === "custom"
+                      ? visibleColumns
+                      : activeDataset.columns
+                  }
+                  rows={pipelineRows}
+                  searchQuery={searchQuery}
+                  onSearchQueryChange={setSearchQuery}
+                  metadataByColumn={metadataByColumn}
+                  columnVisibility={visibility}
+                  onColumnVisibilityChange={handleColumnVisibilityChange}
+                  columnFilters={columnFilters}
+                  onColumnFiltersChange={handleColumnFiltersChange}
+                  sortState={sortState}
+                  onSortChange={handleSortChange}
+                  selectedRowId={effectiveSelectedRowId}
+                  onSelectRow={handleSelectRow}
+                  pageSize={10}
+                />
+              </>
+            ) : (
+              <div className={`${panel} p-6 text-center text-sm text-muted`}>
+                No visible columns selected. Restore a column in the Schema tab
+                to inspect rows.
+              </div>
+            )}
+          </div>
+
+          <div
+            id="workbench-panel-schema"
+            role="tabpanel"
+            aria-labelledby="workbench-tab-schema"
+            hidden={activeTab !== "schema"}
+            className={activeTab !== "schema" ? "hidden" : undefined}
+          >
+            <SchemaPanel
+              columns={activeDataset.columns}
+              metadataByColumn={metadataByColumn}
+              visibility={visibility}
+              onToggleColumn={handleToggleColumn}
+              onShowAll={handleShowAll}
+              onHideAll={handleHideAll}
+              onResetDefaults={handleResetDefaults}
+            />
+          </div>
+
+          <div
+            id="workbench-panel-stats"
+            role="tabpanel"
+            aria-labelledby="workbench-tab-stats"
+            hidden={activeTab !== "stats"}
+            className={`space-y-4 ${activeTab !== "stats" ? "hidden" : ""}`}
+          >
+            <NumericStatsTable
+              stats={numericStats}
+              filteredRowCount={pipelineRows.length}
+              totalRowCount={activeDataset.rowCount}
+              isFiltered={isFilteredDataset}
+            />
+            <CategoricalStatsPanel
+              columns={activeDataset.columns}
+              rows={pipelineRows}
+              totalRowCount={activeDataset.rowCount}
+              metadataByColumn={metadataByColumn}
+            />
+          </div>
+
+          <div
+            id="workbench-panel-quality"
+            role="tabpanel"
+            aria-labelledby="workbench-tab-quality"
+            hidden={activeTab !== "quality"}
+            className={activeTab !== "quality" ? "hidden" : undefined}
+          >
+            <DataQualityPanel
+              report={qualityReport}
+              options={qualityOptions}
+              onChangeOptions={setQualityOptions}
+              onInspectRow={handleSelectRow}
+              onFilterToRows={handleFilterToQualityRows}
+              activeFilterLabel={effectiveQualityFilterLabel}
+              onClearQualityFilter={handleClearQualityFilter}
+            />
+          </div>
+
+          <RowInspectorDrawer
+            record={selectedRecord}
+            onClose={handleCloseInspector}
+          />
+        </>
+      )}
 
       <PasteDataDialog
         isOpen={isPasteOpen}
@@ -482,214 +951,6 @@ export function ImportDataPage() {
         onParseError={recordImportError}
         onPhaseChange={setImportPhase}
       />
-
-      {importPhase === "error" && lastError && activeDataset && (
-        <p className="text-xs text-muted">
-          Kept previously loaded dataset{" "}
-          <span className="font-medium text-primary">
-            {activeDataset.sourceName}
-          </span>{" "}
-          because the latest import failed.
-        </p>
-      )}
-
-      {activeDataset && (
-        <>
-          <DatasetSummaryCards
-            totalRecords={activeDataset.rowCount}
-            totalColumns={activeDataset.columns.length}
-            matchingRecords={pipelineRows.length}
-            evaluatedRecords={activeDataset.rowCount}
-          />
-
-          <NumericStatsTable
-            stats={numericStats}
-            filteredRowCount={pipelineRows.length}
-            totalRowCount={activeDataset.rowCount}
-            isFiltered={isFilteredDataset}
-          />
-
-          <CategoricalStatsPanel
-            columns={activeDataset.columns}
-            rows={pipelineRows}
-            totalRowCount={activeDataset.rowCount}
-            metadataByColumn={metadataByColumn}
-          />
-
-          <SchemaPanel
-            columns={activeDataset.columns}
-            metadataByColumn={metadataByColumn}
-            visibility={visibility}
-            onToggleColumn={handleToggleColumn}
-            onShowAll={handleShowAll}
-            onHideAll={handleHideAll}
-            onResetDefaults={handleResetDefaults}
-          />
-
-          <DataQualityPanel
-            report={qualityReport}
-            options={qualityOptions}
-            onChangeOptions={setQualityOptions}
-            onInspectRow={handleSelectRow}
-            onFilterToRows={handleFilterToQualityRows}
-            activeFilterLabel={effectiveQualityFilterLabel}
-            onClearQualityFilter={handleClearQualityFilter}
-          />
-
-          {/* DATASET PREVIEW */}
-          <section className="space-y-3 rounded-xl border border-border bg-surface p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-base font-semibold text-primary">
-                  Active Dataset: {activeDataset.sourceName}
-                </h2>
-                <p className="text-xs text-muted">
-                  {activeDataset.format.toUpperCase()} · {pipelineRows.length}{" "}
-                  of {activeDataset.rowCount} rows shown ·{" "}
-                  {visibleColumns.length} of {activeDataset.columns.length}{" "}
-                  columns shown
-                </p>
-              </div>
-
-              <ExportControls
-                filteredRowCount={exportRows.length}
-                totalRowCount={activeDataset.rowCount}
-                allColumnCount={activeDataset.columns.length}
-                visibleColumnCount={visibleColumns.length}
-                columnScope={exportColumnScope}
-                onColumnScopeChange={setExportColumnScope}
-                onExport={handleExport}
-              />
-
-              <div className="flex items-center gap-2">
-                {hasRawRecords && (
-                  <div
-                    role="group"
-                    aria-label="Dataset preview mode"
-                    className="inline-flex rounded-lg border border-border bg-background p-0.5 text-xs"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setPreviewMode("table")}
-                      className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
-                        effectivePreviewMode === "table"
-                          ? "bg-surface text-primary shadow-xs"
-                          : "text-muted hover:text-primary"
-                      }`}
-                    >
-                      Table
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPreviewMode("json")}
-                      className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
-                        effectivePreviewMode === "json"
-                          ? "bg-surface text-primary shadow-xs"
-                          : "text-muted hover:text-primary"
-                      }`}
-                    >
-                      Raw JSON
-                    </button>
-                  </div>
-                )}
-
-                {activeDataset.warnings.length > 0 && (
-                  <span className="rounded-full bg-amber-500/15 px-3 py-1 text-xs font-medium text-amber-700 dark:text-amber-300">
-                    {activeDataset.warnings.length} warning(s)
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {hasActiveQualityFilter && effectiveQualityFilterLabel && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3.5 py-2">
-                <p className="text-xs text-sky-700 dark:text-sky-300">
-                  Quality filter active:{" "}
-                  <span className="font-semibold">
-                    {effectiveQualityFilterLabel}
-                  </span>{" "}
-                  · {pipelineRows.length} matching rows
-                </p>
-                <button
-                  type="button"
-                  onClick={handleClearQualityFilter}
-                  className="rounded-md px-2 py-1 text-xs font-semibold text-sky-700 hover:bg-sky-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-sky-300"
-                >
-                  Clear Quality Filter
-                </button>
-              </div>
-            )}
-
-            {leadingZeroColumns.length > 0 && (
-              <p className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-3.5 py-2 text-xs text-sky-700 dark:text-sky-300">
-                Leading-zero identifiers preserved as strings in:{" "}
-                <span className="font-mono font-medium">
-                  {leadingZeroColumns.join(", ")}
-                </span>
-              </p>
-            )}
-
-            {activeDataset.warnings.length > 0 && (
-              <ul className="list-disc space-y-1 pl-5 text-xs text-amber-700 dark:text-amber-300">
-                {activeDataset.warnings.map((warning, idx) => (
-                  <li key={`${activeDataset.sourceName}-${idx}-${warning}`}>
-                    {warning}
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            {effectivePreviewMode === "json" && hasRawRecords ? (
-              <pre className="max-h-96 overflow-auto rounded-lg border border-border bg-background p-4 font-mono text-xs text-primary">
-                {JSON.stringify(activeDataset.rawRecords?.slice(0, 5), null, 2)}
-              </pre>
-            ) : (
-              visibleColumns.length > 0 && (
-                <div className="space-y-3">
-                  <AdvancedFilterPanel
-                    columns={activeDataset.columns}
-                    metadataByColumn={metadataByColumn}
-                    expression={filterExpression}
-                    onExpressionChange={handleExpressionChange}
-                    legacyColumnFilters={columnFilters}
-                    matchedCount={pipelineRows.length}
-                    totalCount={activeDataset.rowCount}
-                    onClearAll={handleClearAllFilters}
-                  />
-
-                  <TableEngineSwitch
-                    engine={tableEngine}
-                    onEngineChange={handleEngineChange}
-                    columns={
-                      tableEngine === "custom"
-                        ? visibleColumns
-                        : activeDataset.columns
-                    }
-                    rows={pipelineRows}
-                    searchQuery={searchQuery}
-                    onSearchQueryChange={setSearchQuery}
-                    metadataByColumn={metadataByColumn}
-                    columnVisibility={visibility}
-                    onColumnVisibilityChange={handleColumnVisibilityChange}
-                    columnFilters={columnFilters}
-                    onColumnFiltersChange={handleColumnFiltersChange}
-                    sortState={sortState}
-                    onSortChange={handleSortChange}
-                    selectedRowId={effectiveSelectedRowId}
-                    onSelectRow={handleSelectRow}
-                    pageSize={10}
-                  />
-
-                  <RowInspectorDrawer
-                    record={selectedRecord}
-                    onClose={handleCloseInspector}
-                  />
-                </div>
-              )
-            )}
-          </section>
-        </>
-      )}
     </div>
   );
 }

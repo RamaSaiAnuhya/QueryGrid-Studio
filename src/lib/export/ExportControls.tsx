@@ -53,7 +53,7 @@ export function ExportControls({
           {scopeOptions.map((option) => (
             <label
               key={option.value}
-              className={`relative inline-flex h-7 cursor-pointer items-center rounded-md border px-2 text-[11px] font-medium transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background ${
+              className={`relative inline-flex h-7 cursor-pointer items-center rounded-md border px-2 text-[11px] font-medium transition-colors has-focus-visible:ring-2 has-focus-visible:ring-accent has-focus-visible:ring-offset-2 has-focus-visible:ring-offset-background ${
                 columnScope === option.value
                   ? "border-primary bg-primary text-background"
                   : "border-border bg-surface text-muted hover:border-border-strong hover:text-primary"

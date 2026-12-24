@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+import { X } from "lucide-react";
 import {
   getDefaultOperatorForType,
   getOperatorsForType,
@@ -5,6 +7,7 @@ import {
   type FilterOperator,
 } from "./columnFilters";
 import type { InferredColumnType } from "../data/inferType";
+import { btnPrimary, focusRing, inputBase } from "../../components/ui/styles";
 
 export interface ColumnFilterPopoverProps {
   column: string;
@@ -21,6 +24,29 @@ export function ColumnFilterPopover({
   onChange,
   onClose,
 }: ColumnFilterPopoverProps) {
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleMouseDown = (event: MouseEvent) => {
+      if (
+        popoverRef.current &&
+        !popoverRef.current.contains(event.target as Node)
+      ) {
+        onClose();
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+
+    document.addEventListener("mousedown", handleMouseDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleMouseDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [onClose]);
+
   const operators = getOperatorsForType(columnType);
   const currentOperator: FilterOperator =
     rule?.operator && operators.some((op) => op.value === rule.operator)
@@ -65,31 +91,42 @@ export function ColumnFilterPopover({
 
   return (
     <div
+      ref={popoverRef}
       role="dialog"
       aria-label={`Filter ${column}`}
-      className="mt-1.5 w-64 rounded-lg border border-border bg-surface p-3 text-left text-xs shadow-lg"
+      className="animate-pop-in w-68 rounded-lg border border-border-strong bg-surface p-3 text-left text-xs shadow-xl"
       onClick={(e) => e.stopPropagation()}
     >
-      <div className="mb-2 flex items-center justify-between">
-        <span className="font-semibold text-primary">Filter: {column}</span>
+      <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-border pb-2">
+        <span className="min-w-0">
+          <span className="block font-mono text-[10px] uppercase tracking-[0.12em] text-faint">
+            Filter column
+          </span>
+          <span className="block truncate font-mono text-[12px] font-medium text-primary">
+            {column}
+          </span>
+        </span>
         <button
           type="button"
           onClick={onClose}
-          className="text-[11px] text-muted hover:text-primary"
+          aria-label="Close filter"
+          className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:bg-raised hover:text-primary ${focusRing}`}
         >
-          Close
+          <X size={13} aria-hidden="true" />
         </button>
       </div>
 
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         <label className="block">
-          <span className="mb-1 block text-[11px] text-muted">Operator</span>
+          <span className="mb-1 block font-mono text-[10px] uppercase tracking-widest text-muted">
+            Operator
+          </span>
           <select
             value={currentOperator}
             onChange={(e) =>
               handleOperatorChange(e.target.value as FilterOperator)
             }
-            className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-xs text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className={`${inputBase} w-full bg-raised`}
           >
             {operators.map((op) => (
               <option key={op.value} value={op.value}>
@@ -105,7 +142,8 @@ export function ColumnFilterPopover({
             value={primaryValue}
             onChange={(e) => handlePrimaryChange(e.target.value)}
             placeholder={operatorMeta.placeholder}
-            className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs text-primary placeholder:text-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            aria-label={`Filter value for ${column}`}
+            className={`${inputBase} w-full bg-raised`}
           />
         )}
 
@@ -115,22 +153,23 @@ export function ColumnFilterPopover({
             value={secondaryValue}
             onChange={(e) => handleSecondaryChange(e.target.value)}
             placeholder={operatorMeta.secondaryPlaceholder}
-            className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs text-primary placeholder:text-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            aria-label={`Second filter value for ${column}`}
+            className={`${inputBase} w-full bg-raised`}
           />
         )}
 
-        <div className="flex items-center justify-between pt-1">
+        <div className="flex items-center justify-between gap-2 pt-1">
           <button
             type="button"
             onClick={() => onChange(null)}
-            className="text-[11px] font-medium text-muted hover:text-primary"
+            className={`rounded px-1.5 py-1 text-[11px] font-medium text-muted transition-colors hover:text-danger ${focusRing}`}
           >
             Clear filter
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md bg-accent px-2.5 py-1 text-[11px] font-medium text-white hover:opacity-90"
+            className={`${btnPrimary} h-7 px-2.5 text-[11px]`}
           >
             Done
           </button>

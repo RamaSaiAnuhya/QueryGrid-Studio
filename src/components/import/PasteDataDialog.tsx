@@ -1,4 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  ClipboardPaste,
+  Loader2,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { parseCsv } from "../../lib/parsers/csvParser";
 import { parseJson } from "../../lib/parsers/jsonParser";
 import type {
@@ -7,6 +14,7 @@ import type {
   ParsedDataset,
   SupportedFormat,
 } from "../../lib/parsers/types";
+import { btnGhost, btnPrimary, btnSecondary, focusRing } from "../ui/styles";
 
 export type PasteFormat = Extract<SupportedFormat, "json" | "csv">;
 
@@ -72,6 +80,7 @@ export function PasteDataDialog({
 
   const inFlightRef = useRef(false);
   const isMountedRef = useRef(true);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const isParsing = phase === "parsing";
 
   useEffect(() => {
@@ -99,6 +108,12 @@ export function PasteDataDialog({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const timer = window.setTimeout(() => textareaRef.current?.focus(), 30);
+    return () => window.clearTimeout(timer);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -176,8 +191,7 @@ export function PasteDataDialog({
     onClose();
   };
 
-  const focusClasses =
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface";
+  const lineCount = rawText.length === 0 ? 0 : rawText.split(/\r?\n/).length;
 
   return (
     <div
@@ -185,34 +199,32 @@ export function PasteDataDialog({
       aria-modal="true"
       aria-labelledby="paste-data-dialog-title"
       aria-busy={isParsing}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
+      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6"
     >
-      {/* Backdrop */}
       <div
         aria-hidden="true"
         onClick={handleClose}
-        className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+        className="animate-fade-in fixed inset-0 bg-black/50 backdrop-blur-[2px]"
       />
 
-      {/* Dialog panel */}
-      <div className="relative z-10 flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-border bg-surface text-primary shadow-2xl">
-        {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-border px-6 py-4">
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h2
-                id="paste-data-dialog-title"
-                className="text-lg font-semibold text-primary"
-              >
-                Paste Raw Data
-              </h2>
-              <span className="inline-flex items-center rounded-full border border-border bg-background px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
-                Status: {phase}
-              </span>
-            </div>
-            <p className="mt-0.5 text-sm text-muted">
-              Paste CSV rows or a JSON array/object. Uses the same parser as
-              file upload.
+      <div className="animate-dialog-in relative z-10 flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-border bg-surface text-primary shadow-2xl sm:rounded-xl">
+        <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4 sm:px-6">
+          <div className="min-w-0">
+            <p className="eyebrow">Import / paste</p>
+            <h2
+              id="paste-data-dialog-title"
+              className="mt-1 flex items-center gap-2 text-[19px] font-semibold tracking-[-0.02em] text-primary"
+            >
+              <ClipboardPaste
+                size={17}
+                aria-hidden="true"
+                className="text-accent"
+              />
+              Paste raw data
+            </h2>
+            <p className="mt-1 text-[13px] text-muted">
+              Paste CSV rows or a JSON array / object. Runs through the same
+              parser as file upload.
             </p>
           </div>
 
@@ -221,67 +233,57 @@ export function PasteDataDialog({
             disabled={isParsing}
             onClick={handleClose}
             aria-label="Close paste data dialog"
-            className={`rounded-md p-1.5 text-muted transition-colors hover:bg-background hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 ${focusClasses}`}
+            className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-raised hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 ${focusRing}`}
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              className="h-5 w-5"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M6 18L18 6M6 6l12 12"
-              />
-            </svg>
+            <X size={17} aria-hidden="true" />
           </button>
         </div>
 
-        {/* Body */}
-        <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
-          {/* Format Selector + Sample Snippet */}
+        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5 sm:px-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <label
-                htmlFor="paste-dialog-format"
-                className="text-sm font-medium text-primary"
+              <span className="eyebrow">Format</span>
+              <div
+                role="group"
+                aria-label="Paste format"
+                className="inline-flex rounded-lg border border-border bg-raised p-0.5"
               >
-                Format
-              </label>
-              <select
-                id="paste-dialog-format"
-                disabled={isParsing}
-                value={format}
-                onChange={(e) =>
-                  handleFormatChange(e.target.value as PasteFormat)
-                }
-                className={`rounded-lg border border-border bg-background px-3 py-1.5 text-sm text-primary disabled:cursor-not-allowed disabled:opacity-50 ${focusClasses}`}
-              >
-                <option value="csv">CSV</option>
-                <option value="json">JSON</option>
-              </select>
+                {(["csv", "json"] as PasteFormat[]).map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    disabled={isParsing}
+                    aria-pressed={format === option}
+                    onClick={() => handleFormatChange(option)}
+                    className={`h-7 rounded-md px-3 font-mono text-[11px] font-medium uppercase tracking-wide transition-colors disabled:opacity-50 ${focusRing} ${
+                      format === option
+                        ? "bg-primary text-background"
+                        : "text-muted hover:text-primary"
+                    }`}
+                  >
+                    {option}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <button
               type="button"
               disabled={isParsing}
               onClick={handleInsertSample}
-              className={`rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-50 ${focusClasses}`}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-accent transition-colors hover:bg-raised disabled:cursor-not-allowed disabled:opacity-50 ${focusRing}`}
             >
-              Insert {format.toUpperCase()} Sample
+              <Sparkles size={13} aria-hidden="true" />
+              Insert {format.toUpperCase()} sample
             </button>
           </div>
 
-          {/* Large Textarea */}
           <div>
             <label htmlFor="paste-dialog-textarea" className="sr-only">
               Raw {format.toUpperCase()} input
             </label>
             <textarea
+              ref={textareaRef}
               id="paste-dialog-textarea"
               disabled={isParsing}
               value={rawText}
@@ -295,43 +297,53 @@ export function PasteDataDialog({
               rows={12}
               spellCheck={false}
               placeholder={SAMPLE_SNIPPETS[format]}
-              className={`w-full rounded-lg border border-border bg-background p-3.5 font-mono text-sm leading-relaxed text-primary placeholder:text-muted/60 disabled:cursor-not-allowed disabled:opacity-60 ${focusClasses}`}
+              className="scroll-slim w-full resize-y rounded-lg border border-border bg-raised p-3.5 font-mono text-[12.5px] leading-relaxed text-primary placeholder:text-muted/50 focus:border-accent focus:bg-surface focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60"
             />
+            <div className="mt-1.5 flex items-center justify-between font-mono text-[10.5px] text-faint">
+              <span>{lineCount} lines</span>
+              <span>{rawText.length.toLocaleString()} characters</span>
+            </div>
           </div>
 
-          {/* Error Area */}
           {phase === "error" && error && (
             <div
               role="alert"
-              className="rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300"
+              className="flex items-start gap-2.5 rounded-lg border border-danger/35 bg-danger/10 px-3.5 py-2.5 text-xs text-danger"
             >
-              <p className="font-semibold">
-                Parse failed ({error.code})
-                {error.line !== undefined ? ` · line ${error.line}` : ""}
-                {error.column !== undefined ? ` · col ${error.column}` : ""}
-              </p>
-              <p className="mt-0.5">{error.message}</p>
+              <AlertTriangle
+                size={15}
+                aria-hidden="true"
+                className="mt-0.5 shrink-0"
+              />
+              <div className="min-w-0">
+                <p className="font-semibold">
+                  Parse failed
+                  <span className="font-mono font-normal"> · {error.code}</span>
+                  {error.line !== undefined ? ` · line ${error.line}` : ""}
+                  {error.column !== undefined ? ` · col ${error.column}` : ""}
+                </p>
+                <p className="mt-0.5 opacity-90">{error.message}</p>
+              </div>
             </div>
           )}
         </div>
 
-        {/* Footer Actions */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-background/50 px-6 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-raised/60 px-5 py-3.5 sm:px-6">
           <button
             type="button"
             onClick={handleClear}
             disabled={isParsing || (!rawText && !error && !lastDataset)}
-            className={`rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-muted transition-colors hover:bg-background hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 ${focusClasses}`}
+            className={btnGhost}
           >
             Clear
           </button>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               disabled={isParsing}
               onClick={handleClose}
-              className={`rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-primary transition-colors hover:bg-background disabled:cursor-not-allowed disabled:opacity-50 ${focusClasses}`}
+              className={btnSecondary}
             >
               Cancel
             </button>
@@ -339,9 +351,16 @@ export function PasteDataDialog({
               type="button"
               disabled={isParsing || !rawText.trim()}
               onClick={() => void handleParse()}
-              className={`rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 ${focusClasses}`}
+              className={btnPrimary}
             >
-              {isParsing ? "Parsing..." : "Parse"}
+              {isParsing && (
+                <Loader2
+                  size={14}
+                  className="animate-spin"
+                  aria-hidden="true"
+                />
+              )}
+              {isParsing ? "Parsing…" : "Parse data"}
             </button>
           </div>
         </div>

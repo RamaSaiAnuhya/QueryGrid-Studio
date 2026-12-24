@@ -1,4 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  FolderOpen,
+  Loader2,
+  Upload,
+} from "lucide-react";
 import { parseCsv } from "../../lib/parsers/csvParser";
 import { parseJson } from "../../lib/parsers/jsonParser";
 import {
@@ -9,6 +16,7 @@ import {
   type ParseResult,
   type SupportedFormat,
 } from "../../lib/parsers/types";
+import { btnPrimary, btnSecondary } from "../ui/styles";
 
 export interface FileUploadProps {
   maxBytes?: number;
@@ -16,6 +24,8 @@ export interface FileUploadProps {
   onDatasetParsed: (dataset: ParsedDataset) => void;
   onParseError?: (error: ParseError) => void;
   onPhaseChange?: (phase: ImportPhase) => void;
+  /** Compact replacement bar shown when a dataset is already loaded. */
+  compact?: boolean;
 }
 
 const DEFAULT_MAX_BYTES = 10 * 1024 * 1024;
@@ -86,12 +96,32 @@ function nextFrame(): Promise<void> {
   });
 }
 
+function ParseErrorAlert({ error }: { error: ParseError }) {
+  return (
+    <div
+      role="alert"
+      className="flex items-start gap-2.5 rounded-lg border border-danger/35 bg-danger/10 px-3.5 py-2.5 text-xs text-danger"
+    >
+      <AlertTriangle size={15} aria-hidden="true" className="mt-0.5 shrink-0" />
+      <div className="min-w-0">
+        <p className="font-semibold">
+          Import failed
+          <span className="font-mono font-normal"> · {error.code}</span>
+          {error.line !== undefined ? ` · line ${error.line}` : ""}
+        </p>
+        <p className="mt-0.5 opacity-90">{error.message}</p>
+      </div>
+    </div>
+  );
+}
+
 export function FileUpload({
   maxBytes = DEFAULT_MAX_BYTES,
   defaultDelimiter = ",",
   onDatasetParsed,
   onParseError,
   onPhaseChange,
+  compact = false,
 }: FileUploadProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const dragDepthRef = useRef(0);
@@ -282,12 +312,86 @@ export function FileUpload({
 
   const dropzoneHeadline =
     phase === "reading"
-      ? `Reading ${activeFileName ?? "file"}...`
+      ? `Reading ${activeFileName ?? "file"}…`
       : phase === "parsing"
-        ? `Parsing ${activeFileName ?? "file"}...`
+        ? `Parsing ${activeFileName ?? "file"}…`
         : isDragging
-          ? "Drop your .json or .csv file to import"
-          : "Drag and drop a .json or .csv file here";
+          ? "Release to parse this file"
+          : "Drop a CSV or JSON file here";
+
+  if (compact) {
+    const compactHeadline =
+      phase === "reading"
+        ? `Reading ${activeFileName ?? "file"}…`
+        : phase === "parsing"
+          ? `Parsing ${activeFileName ?? "file"}…`
+          : isDragging
+            ? "Release to replace the active dataset"
+            : "Replace dataset — drop a file or choose one";
+
+    return (
+      <div className="space-y-2" aria-busy={isBusy}>
+        <div
+          onDragEnter={handleDragEnter}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          className={`flex flex-wrap items-center gap-3 rounded-xl border border-dashed px-3.5 py-2.5 transition-colors ${
+            isBusy
+              ? "cursor-wait border-accent/50 bg-surface opacity-80"
+              : isDragging
+                ? "border-accent bg-mark/15"
+                : "border-border-strong/70 bg-surface hover:border-accent/70"
+          }`}
+        >
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".json,.csv"
+            disabled={isBusy}
+            onChange={handleInputChange}
+            aria-label="Choose JSON or CSV file"
+            className="sr-only"
+          />
+
+          <span
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition-colors ${
+              isDragging || isBusy
+                ? "border-accent bg-accent text-accent-ink"
+                : "border-border bg-raised text-muted"
+            }`}
+          >
+            {isBusy ? (
+              <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+            ) : (
+              <Upload size={15} aria-hidden="true" />
+            )}
+          </span>
+
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[12.5px] font-medium text-primary">
+              {compactHeadline}
+            </p>
+            <p className="font-mono text-[10.5px] text-muted">
+              .csv or .json · up to {formatBytes(maxBytes)} · validated before
+              parsing
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => inputRef.current?.click()}
+            className={btnSecondary}
+          >
+            {isBusy ? "Working…" : "Choose file"}
+          </button>
+        </div>
+
+        {phase === "error" && error ? <ParseErrorAlert error={error} /> : null}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-3" aria-busy={isBusy}>
@@ -296,14 +400,25 @@ export function FileUpload({
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className={`flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-8 text-center transition-colors ${
+        className={`relative isolate overflow-hidden rounded-2xl border-2 border-dashed bg-surface transition-colors ${
           isBusy
-            ? "cursor-wait border-accent/50 bg-surface/80 opacity-80"
+            ? "cursor-wait border-accent/45"
             : isDragging
-              ? "border-accent bg-accent/10"
-              : "border-border bg-surface hover:border-accent/60"
+              ? "border-accent bg-mark/10"
+              : "border-border-strong/70 hover:border-accent/70"
         }`}
       >
+        <div
+          aria-hidden="true"
+          className="paper-grid pointer-events-none absolute inset-0"
+          style={{
+            maskImage:
+              "radial-gradient(85% 130% at 50% 0%, rgba(0,0,0,0.8), transparent 78%)",
+            WebkitMaskImage:
+              "radial-gradient(85% 130% at 50% 0%, rgba(0,0,0,0.8), transparent 78%)",
+          }}
+        />
+
         <input
           ref={inputRef}
           type="file"
@@ -314,61 +429,101 @@ export function FileUpload({
           className="sr-only"
         />
 
-        <span className="mb-2 inline-flex items-center rounded-full border border-border bg-background px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
-          Status: {phase}
-        </span>
+        <div className="relative flex flex-col items-center justify-center px-6 py-12 text-center sm:py-16">
+          <span
+            className={`flex h-12 w-12 items-center justify-center rounded-xl border transition-colors ${
+              isDragging || isBusy
+                ? "border-accent bg-accent text-accent-ink"
+                : "border-border bg-raised text-primary"
+            }`}
+          >
+            {isBusy ? (
+              <Loader2 size={20} className="animate-spin" aria-hidden="true" />
+            ) : (
+              <Upload size={20} aria-hidden="true" />
+            )}
+          </span>
 
-        <p className="text-base font-semibold text-primary">
-          {dropzoneHeadline}
-        </p>
+          <p className="eyebrow mt-5">
+            {isDragging
+              ? "Drop to import"
+              : isBusy
+                ? "Working"
+                : "Import / drop zone"}
+          </p>
 
-        <p className="mt-1 text-xs text-muted">
-          Max size: {formatBytes(maxBytes)} · Content is verified before parsing
-        </p>
+          <p className="mt-2 max-w-md text-balance text-[20px] font-semibold leading-tight tracking-[-0.02em] text-primary sm:text-[23px]">
+            {dropzoneHeadline}
+          </p>
 
-        <button
-          type="button"
-          disabled={isBusy}
-          onClick={() => inputRef.current?.click()}
-          className="mt-4 inline-flex items-center justify-center rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50"
+          <p className="mt-2 font-mono text-[11px] text-muted">
+            .csv or .json · up to {formatBytes(maxBytes)} · parsed in this tab
+          </p>
+
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => inputRef.current?.click()}
+            className={`mt-6 ${btnPrimary}`}
+          >
+            {isBusy ? (
+              <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+            ) : (
+              <FolderOpen size={15} aria-hidden="true" />
+            )}
+            {phase === "reading"
+              ? "Reading file…"
+              : phase === "parsing"
+                ? "Parsing…"
+                : "Choose file"}
+          </button>
+
+          <p className="mt-4 text-[11.5px] text-muted">
+            Or paste rows instead — no file needed.
+          </p>
+        </div>
+
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute left-3 top-3 font-mono text-[9.5px] uppercase tracking-[0.16em] text-faint"
         >
-          {phase === "reading"
-            ? "Reading file..."
-            : phase === "parsing"
-              ? "Parsing..."
-              : "Choose File"}
-        </button>
+          Input
+        </span>
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-3 right-3 font-mono text-[9.5px] uppercase tracking-[0.16em] text-faint"
+        >
+          Local only
+        </span>
       </div>
 
       {phase === "success" && lastDataset && (
         <div
           role="status"
-          className="rounded-lg border border-accent/40 bg-accent/10 px-4 py-3 text-sm text-accent"
+          className="flex items-start gap-2.5 rounded-lg border border-success/30 bg-success/10 px-3.5 py-2.5 text-xs text-success"
         >
-          <p className="font-semibold">
-            Loaded {lastDataset.sourceName} ({lastDataset.rowCount} rows,{" "}
-            {lastDataset.columns.length} columns)
-          </p>
-          {lastDataset.warnings.length > 0 && (
-            <p className="mt-0.5 text-xs opacity-90">
-              {lastDataset.warnings.length} parser warning(s) recorded.
+          <CheckCircle2
+            size={15}
+            aria-hidden="true"
+            className="mt-0.5 shrink-0"
+          />
+          <div className="min-w-0">
+            <p className="font-semibold">
+              Loaded <span className="font-mono">{lastDataset.sourceName}</span>{" "}
+              — {lastDataset.rowCount.toLocaleString()} rows,{" "}
+              {lastDataset.columns.length} columns
             </p>
-          )}
+            {lastDataset.warnings.length > 0 && (
+              <p className="mt-0.5 opacity-90">
+                {lastDataset.warnings.length} parser warning
+                {lastDataset.warnings.length === 1 ? "" : "s"} recorded.
+              </p>
+            )}
+          </div>
         </div>
       )}
 
-      {phase === "error" && error && (
-        <div
-          role="alert"
-          className="rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300"
-        >
-          <p className="font-semibold">
-            Import failed ({error.code})
-            {error.line !== undefined ? ` · line ${error.line}` : ""}
-          </p>
-          <p className="mt-0.5">{error.message}</p>
-        </div>
-      )}
+      {phase === "error" && error ? <ParseErrorAlert error={error} /> : null}
     </div>
   );
 }

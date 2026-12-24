@@ -1,3 +1,4 @@
+import { ShieldCheck } from "lucide-react";
 import type {
   DataQualityReport,
   DateValidationPolicy,
@@ -5,6 +6,7 @@ import type {
   QualityFinding,
   QualitySeverity,
 } from "../../lib/quality";
+import { btnSm, btnXs, panel, selectBase } from "../../components/ui/styles";
 
 export interface DataQualityPanelProps {
   report: DataQualityReport;
@@ -17,11 +19,13 @@ export interface DataQualityPanelProps {
   onClearQualityFilter?: () => void;
 }
 
-const SEVERITY_STYLES: Record<QualitySeverity, string> = {
-  error: "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300",
-  warning:
-    "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-  info: "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300",
+const SEVERITY_META: Record<
+  QualitySeverity,
+  { label: string; dot: string; text: string }
+> = {
+  error: { label: "Error", dot: "bg-danger", text: "text-danger" },
+  warning: { label: "Warning", dot: "bg-warning", text: "text-warning" },
+  info: { label: "Info", dot: "bg-info", text: "text-info" },
 };
 
 function getFindingFilterRowIds(finding: QualityFinding): string[] {
@@ -109,53 +113,84 @@ export function DataQualityPanel({
     0,
   );
 
+  const scoreToneClass =
+    report.score >= 80
+      ? "bg-success"
+      : report.score >= 50
+        ? "bg-warning"
+        : "bg-danger";
+
   return (
     <section
       aria-label="Data quality insights"
-      className="space-y-4 rounded-xl border border-border bg-surface p-4"
+      className={`${panel} overflow-hidden`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-semibold text-primary">
-            Data Quality Insights
-          </h3>
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
-            <span>
-              <strong className="font-mono text-primary">
-                {report.findings.length}
-              </strong>{" "}
-              issue(s)
-            </span>
-            <span>·</span>
-            <span className="font-mono text-rose-600 dark:text-rose-400">
-              {severityCounts.error} error
-            </span>
-            <span className="font-mono text-amber-600 dark:text-amber-400">
-              {severityCounts.warning} warning
-            </span>
-            <span className="font-mono text-sky-600 dark:text-sky-400">
-              {severityCounts.info} info
-            </span>
-            <span>·</span>
-            <span>
-              <strong className="font-mono text-primary">
-                {totalAffectedRows}
-              </strong>{" "}
-              row-finding hit(s)
-            </span>
-            <span>·</span>
-            <span>
-              <strong className="font-mono text-primary">
-                {report.duplicateRowCount}
-              </strong>{" "}
-              duplicate row(s)
-            </span>
+      <header className="flex flex-col gap-5 border-b border-border p-4 sm:p-5 xl:flex-row xl:items-start xl:justify-between">
+        <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
+          <div>
+            <p className="eyebrow">Health score</p>
+            <p className="mt-1.5 font-mono text-[34px] font-semibold leading-none tracking-[-0.03em] tabular-nums text-primary">
+              {report.score}
+              <span className="text-[13px] font-normal tracking-normal text-faint">
+                /100
+              </span>
+            </p>
+            <div
+              className="mt-2 h-1.5 w-32 overflow-hidden rounded-full bg-raised"
+              role="img"
+              aria-label={`Quality score ${report.score} out of 100`}
+            >
+              <div
+                className={`h-full rounded-full ${scoreToneClass}`}
+                style={{
+                  width: `${Math.max(2, Math.min(100, report.score))}%`,
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="min-w-0 space-y-2">
+            <div>
+              <p className="eyebrow">Findings</p>
+              <p className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 font-mono text-[11px]">
+                <span className="text-primary">
+                  <strong className="text-[16px] font-semibold">
+                    {report.findings.length}
+                  </strong>{" "}
+                  {report.findings.length === 1 ? "issue" : "issues"}
+                </span>
+                {(Object.keys(SEVERITY_META) as QualitySeverity[]).map(
+                  (severity) => (
+                    <span
+                      key={severity}
+                      className={`inline-flex items-center gap-1.5 ${SEVERITY_META[severity].text}`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`h-1.5 w-1.5 rounded-[1px] ${SEVERITY_META[severity].dot}`}
+                      />
+                      {severityCounts[severity]} {severity}
+                    </span>
+                  ),
+                )}
+              </p>
+            </div>
+            <p className="font-mono text-[11px] text-muted">
+              <span className="text-primary">{totalAffectedRows}</span>{" "}
+              row-finding hits <span className="text-faint">·</span>{" "}
+              <span className="text-primary">{report.duplicateRowCount}</span>{" "}
+              duplicate rows <span className="text-faint">·</span>{" "}
+              <span className="text-primary">
+                {report.duplicateGroups.length}
+              </span>{" "}
+              exact {report.duplicateGroups.length === 1 ? "group" : "groups"}
+            </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 text-xs">
-          <label className="flex items-center gap-1.5 text-muted">
-            <span>Date policy</span>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+          <label className="flex items-center gap-2 text-muted">
+            <span className="eyebrow">Date policy</span>
             <select
               value={options.datePolicy}
               onChange={(e) =>
@@ -164,7 +199,7 @@ export function DataQualityPanel({
                   datePolicy: e.target.value as DateValidationPolicy,
                 })
               }
-              className="rounded-md border border-border bg-background px-2 py-1 text-primary"
+              className={`${selectBase} h-7 font-mono text-[11px]`}
             >
               <option value="strict_iso">Strict ISO</option>
               <option value="lenient_parse">Lenient</option>
@@ -172,7 +207,7 @@ export function DataQualityPanel({
             </select>
           </label>
 
-          <label className="flex items-center gap-1.5 text-muted">
+          <label className="inline-flex cursor-pointer items-center gap-1.5 text-muted">
             <input
               type="checkbox"
               checked={options.checkSuspiciousWhitespace ?? true}
@@ -182,11 +217,12 @@ export function DataQualityPanel({
                   checkSuspiciousWhitespace: e.target.checked,
                 })
               }
+              className="h-3.5 w-3.5 rounded border-border accent-accent"
             />
             <span>Whitespace</span>
           </label>
 
-          <label className="flex items-center gap-1.5 text-muted">
+          <label className="inline-flex cursor-pointer items-center gap-1.5 text-muted">
             <input
               type="checkbox"
               checked={options.checkInconsistentCategories ?? true}
@@ -196,22 +232,24 @@ export function DataQualityPanel({
                   checkInconsistentCategories: e.target.checked,
                 })
               }
+              className="h-3.5 w-3.5 rounded border-border accent-accent"
             />
             <span>Casing</span>
           </label>
         </div>
-      </div>
+      </header>
 
       {activeFilterLabel && onClearQualityFilter && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-accent/25 bg-accent/8 px-4 py-2.5 text-xs sm:px-5">
           <span className="text-primary">
+            <span className="eyebrow mr-2 text-accent">Scoped</span>
             Table filtered to quality finding:{" "}
             <strong className="font-medium">{activeFilterLabel}</strong>
           </span>
           <button
             type="button"
             onClick={onClearQualityFilter}
-            className="rounded border border-border bg-background px-2 py-0.5 font-medium text-primary hover:border-accent"
+            className={btnSm}
           >
             Clear filter
           </button>
@@ -219,11 +257,15 @@ export function DataQualityPanel({
       )}
 
       {report.duplicateGroups.length > 0 && (
-        <div className="space-y-2 rounded-lg border border-border bg-background p-3">
+        <div className="border-b border-border px-4 py-4 sm:px-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-medium text-primary">
-              Exact Duplicate Groups (read-only)
-            </p>
+            <div>
+              <p className="eyebrow">Exact duplicates</p>
+              <h3 className="mt-0.5 text-[13px] font-semibold text-primary">
+                Duplicate groups{" "}
+                <span className="font-normal text-muted">(read-only)</span>
+              </h3>
+            </div>
             {onFilterToRows && (
               <button
                 type="button"
@@ -233,24 +275,26 @@ export function DataQualityPanel({
                   );
                   onFilterToRows(allDupIds, "All exact duplicate groups");
                 }}
-                className="rounded border border-border bg-surface px-2 py-0.5 text-[11px] font-medium text-primary hover:border-accent"
+                className={btnSm}
               >
                 Filter table to duplicates
               </button>
             )}
           </div>
 
-          <div className="space-y-2">
+          <ul className="mt-3 divide-y divide-border border-y border-border">
             {report.duplicateGroups.map((group) => (
-              <div
+              <li
                 key={group.signature}
-                className="flex flex-wrap items-center justify-between gap-2 rounded border border-border/70 px-2.5 py-1.5 text-xs"
+                className="flex flex-wrap items-center justify-between gap-2 py-2"
               >
-                <span className="text-muted">
-                  <strong className="text-primary">{group.count}</strong>{" "}
+                <span className="text-xs text-muted">
+                  <strong className="font-mono text-primary">
+                    {group.count}
+                  </strong>{" "}
                   matching rows
                 </span>
-                <div className="flex flex-wrap items-center gap-1">
+                <span className="flex flex-wrap items-center gap-1">
                   {onFilterToRows && (
                     <button
                       type="button"
@@ -260,7 +304,7 @@ export function DataQualityPanel({
                           `Duplicate group (${group.count} rows)`,
                         )
                       }
-                      className="mr-1 rounded border border-border bg-background px-1.5 py-0.5 text-[10px] font-medium text-primary hover:border-accent"
+                      className={`${btnXs} mr-1 hover:border-accent hover:text-accent`}
                     >
                       Filter group
                     </button>
@@ -270,90 +314,116 @@ export function DataQualityPanel({
                       key={rowId}
                       type="button"
                       onClick={() => onInspectRow(rowId)}
-                      className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-accent hover:border-accent"
+                      className={`${btnXs} hover:border-accent hover:text-accent`}
                     >
                       #{rowId}
                     </button>
                   ))}
-                </div>
-              </div>
+                </span>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       )}
 
-      {report.findings.length === 0 ? (
-        <p className="text-xs text-muted">
-          No data quality issues detected under the current policy.
-        </p>
-      ) : (
-        <ul className="space-y-2">
-          {report.findings.map((finding) => {
-            const filterRowIds = getFindingFilterRowIds(finding);
-            const examples = getFindingExamples(finding);
+      <div className="p-4 sm:p-5">
+        {report.findings.length === 0 ? (
+          <div className="flex items-center gap-2.5 rounded-lg border border-success/30 bg-success/10 px-3.5 py-3 text-xs text-success">
+            <ShieldCheck size={16} aria-hidden="true" className="shrink-0" />
+            No data quality issues detected under the current policy.
+          </div>
+        ) : (
+          <ul className="divide-y divide-border border-y border-border">
+            {report.findings.map((finding) => {
+              const filterRowIds = getFindingFilterRowIds(finding);
+              const examples = getFindingExamples(finding);
+              const severity = SEVERITY_META[finding.severity];
 
-            return (
-              <li
-                key={finding.id}
-                className={`rounded-lg border px-3 py-2 text-xs ${SEVERITY_STYLES[finding.severity]}`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold">{finding.title}</span>
-                    {finding.column && (
-                      <span className="rounded border border-current/25 bg-background/50 px-1.5 py-0.5 font-mono text-[10px]">
-                        col: {finding.column}
-                      </span>
-                    )}
+              return (
+                <li key={finding.id} className="py-3.5">
+                  <div className="flex flex-wrap items-start justify-between gap-x-5 gap-y-2">
+                    <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                      <span
+                        aria-hidden="true"
+                        className={`mt-1.5 h-2 w-2 shrink-0 rounded-[1px] ${severity.dot}`}
+                      />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="text-[13px] font-medium text-primary">
+                            {finding.title}
+                          </span>
+                          <span
+                            className={`font-mono text-[9.5px] font-medium uppercase tracking-widest ${severity.text}`}
+                          >
+                            {severity.label}
+                          </span>
+                          {finding.column && (
+                            <span className="rounded border border-border bg-raised px-1.5 py-0.5 font-mono text-[10px] text-muted">
+                              col: {finding.column}
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="mt-1 text-pretty text-[12px] leading-relaxed text-muted">
+                          {finding.detail}
+                        </p>
+
+                        {examples.length > 0 && (
+                          <p className="mt-1.5 font-mono text-[11px] text-muted">
+                            <span className="text-faint">Examples · </span>
+                            {examples
+                              .slice(0, 4)
+                              .map((v) => JSON.stringify(v))
+                              .join(", ")}
+                          </p>
+                        )}
+
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          {onFilterToRows && filterRowIds.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onFilterToRows(filterRowIds, finding.title)
+                              }
+                              className={`${btnSm} hover:border-accent hover:text-accent`}
+                            >
+                              Filter to {filterRowIds.length} affected{" "}
+                              {filterRowIds.length === 1 ? "row" : "rows"}
+                            </button>
+                          )}
+
+                          {finding.sampleRowIds?.slice(0, 5).map((rowId) => (
+                            <button
+                              key={rowId}
+                              type="button"
+                              onClick={() => onInspectRow(rowId)}
+                              className={btnXs}
+                            >
+                              Inspect #{rowId}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="shrink-0 text-right font-mono">
+                      <p className="text-[16px] font-semibold leading-none tabular-nums text-primary">
+                        {finding.affectedRowCount.toLocaleString()}
+                      </p>
+                      <p className="mt-1 text-[9.5px] uppercase tracking-widest text-faint">
+                        {finding.affectedRowCount === 1 ? "row" : "rows"}
+                      </p>
+                      <p className="mt-1 text-[9.5px] uppercase tracking-[0.08em] text-faint">
+                        {finding.checkId}
+                      </p>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2 font-mono text-[10px] uppercase">
-                    <span>{finding.affectedRowCount} rows</span>
-                    <span>·</span>
-                    <span>{finding.checkId}</span>
-                  </div>
-                </div>
-
-                <p className="mt-0.5 opacity-90">{finding.detail}</p>
-
-                {examples.length > 0 && (
-                  <p className="mt-1 font-mono text-[11px] opacity-90">
-                    Examples:{" "}
-                    {examples
-                      .slice(0, 4)
-                      .map((v) => JSON.stringify(v))
-                      .join(", ")}
-                  </p>
-                )}
-
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                  {onFilterToRows && filterRowIds.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onFilterToRows(filterRowIds, finding.title)
-                      }
-                      className="rounded border border-current/35 bg-background/70 px-2 py-0.5 text-[10px] font-medium"
-                    >
-                      Filter table to affected rows ({filterRowIds.length})
-                    </button>
-                  )}
-
-                  {finding.sampleRowIds?.slice(0, 5).map((rowId) => (
-                    <button
-                      key={rowId}
-                      type="button"
-                      onClick={() => onInspectRow(rowId)}
-                      className="rounded border border-current/30 bg-background/60 px-1.5 py-0.5 font-mono text-[10px]"
-                    >
-                      Inspect #{rowId}
-                    </button>
-                  ))}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
     </section>
   );
 }

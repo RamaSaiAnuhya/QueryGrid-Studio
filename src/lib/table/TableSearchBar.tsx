@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { Search, X } from "lucide-react";
 import { getSearchDebounceMs } from "./globalSearch";
+import { focusRing } from "../../components/ui/styles";
 
 export interface TableSearchBarProps {
   /** Committed/debounced search query owned by the parent or DataTable. */
@@ -17,7 +19,7 @@ export function TableSearchBar({
   onChange,
   matchCount,
   totalRows,
-  placeholder = "Search visible columns...",
+  placeholder = "Search visible columns…",
   debounceMs,
 }: TableSearchBarProps) {
   const [draft, setDraft] = useState(value);
@@ -83,40 +85,51 @@ export function TableSearchBar({
   const hasQuery = draft.trim().length > 0 || value.trim().length > 0;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-background/40 px-4 py-2.5 text-xs">
-      <div className="relative flex min-w-60 flex-1 items-center">
+    <div className="flex flex-wrap items-center gap-3 border-b border-border px-3 py-2.5 sm:px-4">
+      <div className="relative min-w-50 flex-1">
         <label htmlFor="table-global-search" className="sr-only">
           Search table rows
         </label>
+        <Search
+          size={14}
+          aria-hidden="true"
+          className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint"
+        />
         <input
           id="table-global-search"
           type="search"
           value={draft}
           onChange={(e) => handleInputChange(e.target.value)}
           placeholder={placeholder}
-          className="w-full rounded-lg border border-border bg-surface py-1.5 pl-3 pr-16 text-xs text-primary placeholder:text-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="h-8 w-full rounded-md border border-border bg-raised pl-8 pr-9 font-mono text-[12px] text-primary transition-colors placeholder:font-sans placeholder:text-muted/70 focus:border-accent focus:bg-surface focus:outline-none focus:ring-2 focus:ring-accent/20"
         />
         {hasQuery && (
           <button
             type="button"
             onClick={handleClear}
             aria-label="Clear search"
-            className="absolute right-1.5 rounded-md px-2 py-0.5 text-[11px] font-medium text-muted transition-colors hover:bg-background hover:text-primary"
+            className={`absolute right-1.5 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-muted transition-colors hover:bg-sunken hover:text-primary ${focusRing}`}
           >
-            Clear
+            <X size={13} aria-hidden="true" />
           </button>
         )}
       </div>
 
-      <div role="status" aria-live="polite" className="font-mono text-muted">
+      <div
+        role="status"
+        aria-live="polite"
+        className="font-mono text-[11px] text-muted"
+      >
         {hasQuery ? (
           <>
-            <strong className="text-primary">{matchCount}</strong> of{" "}
-            <strong className="text-primary">{totalRows}</strong> matches
+            <strong className="font-medium text-primary">{matchCount}</strong>{" "}
+            of <strong className="font-medium text-primary">{totalRows}</strong>{" "}
+            matches
           </>
         ) : (
           <>
-            <strong className="text-primary">{totalRows}</strong> rows
+            <strong className="font-medium text-primary">{totalRows}</strong>{" "}
+            {totalRows === 1 ? "row" : "rows"}
           </>
         )}
       </div>

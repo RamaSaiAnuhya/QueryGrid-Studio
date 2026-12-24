@@ -1,77 +1,117 @@
-const capabilities = [
+import { PageHeader } from "../components/common/PageHeader";
+import { BrandMark } from "../components/common/BrandMark";
+import { panel } from "../components/ui/styles";
+
+const CAPABILITIES = [
   {
-    title: "Schema & Structure Inspection",
+    title: "Schema & structure inspection",
     description:
-      "Automatically detect column types, nested JSON structures, and null distributions upon dataset import.",
+      "Column types, missing-value counts, distinct counts and sample values are inferred the moment a dataset is parsed.",
   },
   {
-    title: "Interactive Filtering & Sorting",
+    title: "Interactive filtering & sorting",
     description:
-      "Query, filter, and sort records directly in the browser without writing backend boilerplate.",
+      "Per-column filters, nested AND / OR groups and saved presets narrow large files instantly — entirely client-side.",
   },
   {
-    title: "Data-Quality Auditing",
+    title: "Data-quality auditing",
     description:
-      "Identify missing fields, type mismatches, and duplicate rows before exporting clean datasets.",
+      "Missing values, mixed types, invalid dates, duplicate rows and category inconsistencies are scored and traceable to rows.",
   },
   {
-    title: "Instant Export",
+    title: "Row-level inspection",
     description:
-      "Export filtered views and cleaned subsets back to JSON or CSV with one click.",
+      "Every row opens in a structured JSON viewer where nested values and paths can be explored and copied.",
+  },
+  {
+    title: "Instant export",
+    description:
+      "Download the filtered view as CSV or JSON — visible columns only, or every column in the original schema.",
+  },
+  {
+    title: "Local by default",
+    description:
+      "Files are read, parsed and profiled in the browser tab. Nothing is uploaded to a server.",
   },
 ];
 
-const techStack = ["React", "TypeScript", "Tailwind CSS", "React Router"];
+const TECH_STACK = [
+  "React 19",
+  "TypeScript",
+  "Tailwind CSS 4",
+  "React Router 7",
+  "TanStack Table",
+  "PapaParse",
+];
 
 export function AboutPage() {
   return (
-    <div className="mx-auto max-w-4xl space-y-8">
-      {/* Page Header */}
-      <div className="border-b border-border pb-6">
-        <h1 className="text-2xl font-bold tracking-tight text-primary">
-          About QueryGrid Studio
-        </h1>
-        <p className="mt-2 text-sm leading-relaxed text-muted">
-          QueryGrid Studio is a browser-based workspace built for inspecting,
-          filtering, auditing, and exporting structured JSON and CSV datasets
-          with zero server setup.
-        </p>
-      </div>
+    <div className="space-y-8">
+      <PageHeader
+        eyebrow="Reference / About"
+        title="A precision instrument for tabular data."
+        description="QueryGrid Studio is a browser-based workbench for inspecting, filtering, auditing and exporting structured JSON and CSV datasets — with zero server setup."
+      />
 
-      {/* Core Capabilities */}
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold text-primary">
-          Core Capabilities
-        </h2>
-        <div className="grid gap-4 sm:grid-cols-2">
-          {capabilities.map((item) => (
-            <div
-              key={item.title}
-              className="rounded-lg border border-border bg-surface p-5"
+      <section
+        aria-label="Capabilities"
+        className="max-w-5xl border-t border-border pt-6"
+      >
+        <p className="eyebrow">Core capabilities</p>
+        <ul className="mt-3 grid gap-x-10 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
+          {CAPABILITIES.map((capability) => (
+            <li
+              key={capability.title}
+              className="border-l-2 border-border-strong/60 pl-3"
             >
-              <h3 className="text-base font-semibold text-primary">
-                {item.title}
-              </h3>
-              <p className="mt-1.5 text-sm text-muted">{item.description}</p>
-            </div>
+              <h2 className="text-[13.5px] font-semibold text-primary">
+                {capability.title}
+              </h2>
+              <p className="mt-1 text-pretty text-[12.5px] leading-relaxed text-muted">
+                {capability.description}
+              </p>
+            </li>
           ))}
-        </div>
+        </ul>
       </section>
 
-      {/* Tech Stack */}
-      <section className="rounded-lg border border-border bg-surface p-5">
-        <h2 className="text-base font-semibold text-primary">Built With</h2>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {techStack.map((tech) => (
-            <span
-              key={tech}
-              className="rounded-full border border-border bg-background px-3 py-1 text-xs font-medium text-muted"
-            >
-              {tech}
-            </span>
-          ))}
+      <section className="grid max-w-5xl gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className={`${panel} p-5`}>
+          <div className="flex items-center gap-2.5">
+            <BrandMark />
+            <div>
+              <p className="text-[13.5px] font-semibold tracking-[-0.01em] text-primary">
+                QueryGrid Studio
+              </p>
+              <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+                CSV + JSON workbench
+              </p>
+            </div>
+          </div>
+          <p className="mt-4 max-w-xl text-pretty text-[13px] leading-relaxed text-muted">
+            The interface is built around a simple idea: data work should feel
+            like working on a drafting table. A quiet surface, hairline rules,
+            monospaced numbers, and one highlighter that always marks where you
+            are.
+          </p>
+        </div>
+
+        <div className={`${panel} p-5`}>
+          <p className="eyebrow">Built with</p>
+          <ul className="mt-3 flex flex-wrap gap-1.5">
+            {TECH_STACK.map((tech) => (
+              <li
+                key={tech}
+                className="rounded-md border border-border bg-raised px-2 py-1 font-mono text-[10.5px] text-muted"
+              >
+                {tech}
+              </li>
+            ))}
+          </ul>
         </div>
       </section>
     </div>
   );
 }
+
+export default AboutPage;

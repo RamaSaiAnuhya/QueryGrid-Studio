@@ -1,3 +1,4 @@
+import { Check, X } from "lucide-react";
 import type { ColumnMetadata } from "../../lib/data/columnMetadata";
 import type { InferredColumnType } from "../../lib/data/inferType";
 import type {
@@ -14,6 +15,7 @@ import {
   validateCondition,
   type ConditionValidationResult,
 } from "../../lib/filters/validateCondition";
+import { focusRing } from "../../components/ui/styles";
 
 export interface FilterConditionRowProps {
   condition: FilterConditionNode;
@@ -25,6 +27,9 @@ export interface FilterConditionRowProps {
   onRemove: (conditionId: string) => void;
   canRemove?: boolean;
 }
+
+const fieldClass =
+  "h-8 rounded-md border border-border bg-surface px-2 text-[12px] text-primary transition-colors placeholder:text-muted/70 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20";
 
 function toInputString(val: FilterScalarValue | undefined): string {
   if (val === undefined || val === null) return "";
@@ -150,21 +155,33 @@ export function FilterConditionRow({
 
   return (
     <div
-      className={`space-y-1.5 rounded-lg border px-3 py-2 text-xs transition-opacity ${
+      className={`rounded-lg border px-2.5 py-2 text-xs transition-colors sm:px-3 ${
         validation.status === "invalid" && isEnabled
-          ? "border-rose-500/60 bg-rose-500/5"
-          : "border-border bg-background/60"
-      } ${isEnabled ? "opacity-100" : "opacity-60"}`}
+          ? "border-danger/60 bg-danger/5"
+          : "border-border bg-surface hover:border-border-strong"
+      } ${isEnabled ? "" : "opacity-55"}`}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <label className="inline-flex items-center gap-1.5 text-muted">
+        <label
+          className="inline-flex shrink-0 cursor-pointer items-center"
+          title={isEnabled ? "Disable condition" : "Enable condition"}
+        >
           <input
             type="checkbox"
             checked={isEnabled}
             onChange={handleToggleEnabled}
             aria-label={`Enable condition for ${activeColumnId || "column"}`}
-            className="h-3.5 w-3.5 rounded border-border accent-accent"
+            className="peer sr-only"
           />
+          <span
+            className={`flex h-4.5 w-4.5 items-center justify-center rounded border transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-surface ${
+              isEnabled
+                ? "border-accent bg-accent text-accent-ink"
+                : "border-border-strong bg-surface text-transparent"
+            }`}
+          >
+            <Check size={11} strokeWidth={3} aria-hidden="true" />
+          </span>
         </label>
 
         <label className="sr-only" htmlFor={`col-${condition.id}`}>
@@ -175,8 +192,8 @@ export function FilterConditionRow({
           value={condition.columnId || activeColumnId}
           onChange={(e) => handleColumnChange(e.target.value)}
           aria-invalid={hasColumnError || undefined}
-          className={`min-w-36 rounded-md border bg-surface px-2.5 py-1.5 font-mono text-xs text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-            hasColumnError ? "border-rose-500" : "border-border"
+          className={`${fieldClass} min-w-32 max-w-47.5 font-mono text-[11.5px] ${
+            hasColumnError ? "border-danger" : ""
           }`}
         >
           {hasMissingColumnOption && (
@@ -200,7 +217,7 @@ export function FilterConditionRow({
           onChange={(e) =>
             handleOperatorChange(e.target.value as AdvancedFilterOperator)
           }
-          className="min-w-40 rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className={`${fieldClass} min-w-37`}
         >
           {availableOperators.map((op) => (
             <option key={op.operator} value={op.operator}>
@@ -228,15 +245,15 @@ export function FilterConditionRow({
                     ? "Enter number"
                     : "Enter value"
               }
-              className={`min-w-40 flex-1 rounded-md border bg-surface px-2.5 py-1.5 text-xs text-primary placeholder:text-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                hasPrimaryError ? "border-rose-500" : "border-border"
+              className={`${fieldClass} min-w-37 flex-1 placeholder:text-muted/60 ${
+                hasPrimaryError ? "border-danger" : ""
               }`}
             />
           </>
         )}
 
         {spec?.arity === "range" && (
-          <div className="flex flex-1 flex-wrap items-center gap-1.5">
+          <div className="flex min-w-55 flex-1 flex-wrap items-center gap-1.5">
             <label className="sr-only" htmlFor={`val-min-${condition.id}`}>
               Minimum value
             </label>
@@ -248,11 +265,13 @@ export function FilterConditionRow({
               onChange={(e) => handlePrimaryValueChange(e.target.value)}
               aria-invalid={hasPrimaryError || undefined}
               placeholder={inputType === "date" ? "Start date" : "Min"}
-              className={`w-32 flex-1 rounded-md border bg-surface px-2.5 py-1.5 text-xs text-primary placeholder:text-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                hasPrimaryError ? "border-rose-500" : "border-border"
+              className={`${fieldClass} w-28 flex-1 ${
+                hasPrimaryError ? "border-danger" : ""
               }`}
             />
-            <span className="font-mono text-[11px] text-muted">to</span>
+            <span className="font-mono text-[10.5px] uppercase text-faint">
+              to
+            </span>
             <label className="sr-only" htmlFor={`val-max-${condition.id}`}>
               Maximum value
             </label>
@@ -264,16 +283,16 @@ export function FilterConditionRow({
               onChange={(e) => handleSecondaryValueChange(e.target.value)}
               aria-invalid={hasSecondaryError || undefined}
               placeholder={inputType === "date" ? "End date" : "Max"}
-              className={`w-32 flex-1 rounded-md border bg-surface px-2.5 py-1.5 text-xs text-primary placeholder:text-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                hasSecondaryError ? "border-rose-500" : "border-border"
+              className={`${fieldClass} w-28 flex-1 ${
+                hasSecondaryError ? "border-danger" : ""
               }`}
             />
           </div>
         )}
 
         {spec?.arity === "none" && (
-          <span className="px-2 py-1 font-mono text-[11px] text-muted">
-            No value required
+          <span className="px-1 font-mono text-[10.5px] uppercase tracking-wide text-faint">
+            No value needed
           </span>
         )}
 
@@ -282,21 +301,20 @@ export function FilterConditionRow({
           disabled={!canRemove}
           onClick={() => onRemove(condition.id)}
           aria-label={`Remove filter condition for ${activeColumnId || "column"}`}
-          className="ml-auto rounded-md border border-transparent px-2 py-1 text-xs font-medium text-muted transition-colors hover:border-border hover:bg-surface hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+          title="Remove condition"
+          className={`ml-auto inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-danger/10 hover:text-danger disabled:cursor-not-allowed disabled:opacity-40 ${focusRing}`}
         >
-          Remove
+          <X size={14} aria-hidden="true" />
         </button>
       </div>
 
       {isEnabled && visibleMessages.length > 0 && (
-        <ul className="flex flex-wrap gap-x-4 gap-y-1 pl-6 text-[11px]">
+        <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 pl-6 text-[11px]">
           {visibleMessages.map((issue) => (
             <li
               key={`${condition.id}-${issue.code}-${issue.field}`}
               className={
-                issue.severity === "error"
-                  ? "text-rose-600 dark:text-rose-400"
-                  : "text-amber-700 dark:text-amber-300"
+                issue.severity === "error" ? "text-danger" : "text-warning"
               }
             >
               {issue.message}

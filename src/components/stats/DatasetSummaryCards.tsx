@@ -31,91 +31,97 @@ export function DatasetSummaryCards({
     : 0;
   const isFiltered = isFilteredProp ?? safeMatches !== denominator;
   const matchRateLabel = formatMatchPercentage(safeMatches, denominator);
+  const matchPercent =
+    denominator > 0
+      ? Math.min(100, Math.max(0, (safeMatches / denominator) * 100))
+      : 0;
 
   return (
-    <div
+    <section
       aria-label="Dataset summary metrics"
-      className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
+      className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border lg:grid-cols-4"
     >
-      <div className="rounded-xl border border-border bg-surface p-4">
+      <div className="bg-surface px-4 py-3.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-muted">
-            Total Imported Records
-          </span>
-          <span className="rounded-full border border-border bg-background px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-muted">
-            Full dataset
+          <p className="eyebrow">Imported records</p>
+          <span className="font-mono text-[9.5px] uppercase tracking-widest text-faint">
+            Full
           </span>
         </div>
-        <p className="mt-2 font-mono text-2xl font-semibold text-primary">
+        <p className="mt-1.5 font-mono text-[24px] font-semibold leading-none tracking-[-0.02em] tabular-nums text-primary">
           {numberFormatter.format(totalRecords)}
         </p>
-        <p className="mt-1 text-[11px] text-muted">
-          Imported rows before filtering
-        </p>
+        <p className="mt-1.5 text-[11.5px] text-muted">Rows before filtering</p>
       </div>
 
-      <div className="rounded-xl border border-border bg-surface p-4">
+      <div className="bg-surface px-4 py-3.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-muted">Total Columns</span>
-          <span className="rounded-full border border-border bg-background px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-muted">
-            Full dataset
+          <p className="eyebrow">Columns</p>
+          <span className="font-mono text-[9.5px] uppercase tracking-widest text-faint">
+            Schema
           </span>
         </div>
-        <p className="mt-2 font-mono text-2xl font-semibold text-primary">
+        <p className="mt-1.5 font-mono text-[24px] font-semibold leading-none tracking-[-0.02em] tabular-nums text-primary">
           {numberFormatter.format(totalColumns)}
         </p>
-        <p className="mt-1 text-[11px] text-muted">
-          Schema fields in active source
+        <p className="mt-1.5 text-[11.5px] text-muted">
+          Fields in the active source
         </p>
       </div>
 
-      <div className="rounded-xl border border-border bg-surface p-4">
+      <div className="bg-surface px-4 py-3.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-muted">
-            Matching Records
-          </span>
+          <p className="eyebrow">Matching records</p>
           <span
-            className={`rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide ${
-              isFiltered
-                ? "border-accent/40 bg-accent/10 text-accent"
-                : "border-border bg-background text-muted"
+            className={`font-mono text-[9.5px] uppercase tracking-widest ${
+              isFiltered ? "text-accent" : "text-faint"
             }`}
           >
-            Filtered view
+            {isFiltered ? "Filtered" : "Full"}
           </span>
         </div>
-        <p className="mt-2 font-mono text-2xl font-semibold text-primary">
+        <p
+          className={`mt-1.5 font-mono text-[24px] font-semibold leading-none tracking-[-0.02em] tabular-nums ${
+            isFiltered ? "text-accent" : "text-primary"
+          }`}
+        >
           {numberFormatter.format(safeMatches)}
         </p>
-        <p className="mt-1 text-[11px] text-muted">
+        <p className="mt-1.5 text-[11.5px] text-muted">
           {isFiltered
             ? `Subset of ${numberFormatter.format(denominator)} records`
-            : "No active subset reduction"}
+            : "No filter reduction applied"}
         </p>
       </div>
 
-      <div className="rounded-xl border border-border bg-surface p-4">
+      <div className="bg-surface px-4 py-3.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-muted">Match Rate</span>
+          <p className="eyebrow">Match rate</p>
           <span
-            className={`rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide ${
-              isFiltered
-                ? "border-accent/40 bg-accent/10 text-accent"
-                : "border-border bg-background text-muted"
+            className={`font-mono text-[9.5px] uppercase tracking-widest ${
+              isFiltered ? "text-accent" : "text-faint"
             }`}
           >
-            Filtered view
+            {isFiltered ? "Filtered" : "Full"}
           </span>
         </div>
-        <p className="mt-2 font-mono text-2xl font-semibold text-primary">
+        <p className="mt-1.5 font-mono text-[24px] font-semibold leading-none tracking-[-0.02em] tabular-nums text-primary">
           {matchRateLabel}
         </p>
-        <p className="mt-1 text-[11px] text-muted">
-          {numberFormatter.format(safeMatches)} of{" "}
-          {numberFormatter.format(denominator)} matching
-        </p>
+        <div
+          className="mt-2 h-1 w-full overflow-hidden rounded-full bg-raised"
+          role="img"
+          aria-label={`${matchRateLabel} of records match the current filters`}
+        >
+          <div
+            className={`h-full rounded-full transition-[width] duration-300 ${
+              isFiltered ? "bg-accent" : "bg-success"
+            }`}
+            style={{ width: `${Math.max(2, matchPercent)}%` }}
+          />
+        </div>
       </div>
-    </div>
+    </section>
   );
 }
 
