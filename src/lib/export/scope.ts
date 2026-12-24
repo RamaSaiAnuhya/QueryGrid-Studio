@@ -10,7 +10,5 @@ export function resolveExportColumns(
   }
 
   const visibleSet = new Set(visibleColumns);
-  // Preserve canonical dataset column order while restricting to visible columns.
-  const ordered = allColumns.filter((col) => visibleSet.has(col));
-  return ordered.length > 0 ? ordered : [...visibleColumns];
+  return allColumns.filter((col) => visibleSet.has(col));
 }
