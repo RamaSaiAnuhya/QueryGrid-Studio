@@ -3,6 +3,7 @@ import {
   type InferredColumnType,
 } from "../data/inferType";
 import type { CellValue } from "../parsers/types";
+import type { DateDisplayFormat } from "../preferences/preferences";
 
 export type FormattedValueKind =
   "null" | "boolean" | "number" | "date" | "object" | "array" | "string";
@@ -25,6 +26,8 @@ export interface FormatCellOptions {
   inferredType?: InferredColumnType;
   /** Locale for number/date formatting (defaults to browser/runtime locale). */
   locale?: string;
+  /** Display format for inferred ISO date strings (default: "short"). */
+  dateFormat?: DateDisplayFormat;
   /** Max character length for string display before truncation (default: 80). */
   maxStringLength?: number;
   /** Label used for null/undefined cells (default: "null"). */
@@ -35,33 +38,70 @@ const UTC_DATE_FORMATTER_CACHE = new Map<string, Intl.DateTimeFormat>();
 const UTC_DATETIME_FORMATTER_CACHE = new Map<string, Intl.DateTimeFormat>();
 const NUMBER_FORMATTER_CACHE = new Map<string, Intl.NumberFormat>();
 
-function getUtcDateFormatter(locale?: string): Intl.DateTimeFormat {
-  const key = locale ?? "default";
+function getUtcDateFormatter(
+  locale: string | undefined,
+  dateFormat: DateDisplayFormat,
+): Intl.DateTimeFormat {
+  const key = `${locale ?? "default"}:${dateFormat}`;
   let fmt = UTC_DATE_FORMATTER_CACHE.get(key);
   if (!fmt) {
-    fmt = new Intl.DateTimeFormat(locale, {
-      year: "numeric",
-      month: "short",
-      day: "2-digit",
-      timeZone: "UTC",
-    });
+    const options: Intl.DateTimeFormatOptions =
+      dateFormat === "long"
+        ? { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" }
+        : dateFormat === "numeric"
+          ? {
+              year: "numeric",
+              month: "2-digit",
+              day: "2-digit",
+              timeZone: "UTC",
+            }
+          : {
+              year: "numeric",
+              month: "short",
+              day: "2-digit",
+              timeZone: "UTC",
+            };
+    fmt = new Intl.DateTimeFormat(locale, options);
     UTC_DATE_FORMATTER_CACHE.set(key, fmt);
   }
   return fmt;
 }
 
-function getUtcDateTimeFormatter(locale?: string): Intl.DateTimeFormat {
-  const key = locale ?? "default";
+function getUtcDateTimeFormatter(
+  locale: string | undefined,
+  dateFormat: DateDisplayFormat,
+): Intl.DateTimeFormat {
+  const key = `${locale ?? "default"}:${dateFormat}`;
   let fmt = UTC_DATETIME_FORMATTER_CACHE.get(key);
   if (!fmt) {
-    fmt = new Intl.DateTimeFormat(locale, {
-      year: "numeric",
-      month: "short",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      timeZone: "UTC",
-    });
+    const options: Intl.DateTimeFormatOptions =
+      dateFormat === "long"
+        ? {
+            year: "numeric",
+            month: "long",
+            day: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+            timeZone: "UTC",
+          }
+        : dateFormat === "numeric"
+          ? {
+              year: "numeric",
+              month: "2-digit",
+              day: "2-digit",
+              hour: "2-digit",
+              minute: "2-digit",
+              timeZone: "UTC",
+            }
+          : {
+              year: "numeric",
+              month: "short",
+              day: "2-digit",
+              hour: "2-digit",
+              minute: "2-digit",
+              timeZone: "UTC",
+            };
+    fmt = new Intl.DateTimeFormat(locale, options);
     UTC_DATETIME_FORMATTER_CACHE.set(key, fmt);
   }
   return fmt;
@@ -103,7 +143,11 @@ function truncateText(
   };
 }
 
-function formatIsoDateString(value: string, locale?: string): string | null {
+function formatIsoDateString(
+  value: string,
+  locale?: string,
+  dateFormat: DateDisplayFormat = "short",
+): string | null {
   const trimmed = value.trim();
   if (!isStrictIsoDateString(trimmed)) return null;
 
@@ -111,9 +155,15 @@ function formatIsoDateString(value: string, locale?: string): string | null {
   if (Number.isNaN(parsed.getTime())) return null;
 
   const hasTimeComponent = /T|\s\d{2}:\d{2}/.test(trimmed);
+  if (dateFormat === "iso") {
+    return hasTimeComponent
+      ? parsed.toISOString().slice(0, 19).replace("T", " ") + " UTC"
+      : parsed.toISOString().slice(0, 10);
+  }
+
   return hasTimeComponent
-    ? getUtcDateTimeFormatter(locale).format(parsed)
-    : getUtcDateFormatter(locale).format(parsed);
+    ? getUtcDateTimeFormatter(locale, dateFormat).format(parsed)
+    : getUtcDateFormatter(locale, dateFormat).format(parsed);
 }
 
 /**
@@ -126,6 +176,7 @@ export function formatCellValue(
   const {
     inferredType,
     locale,
+    dateFormat = "short",
     maxStringLength = 80,
     nullLabel = "null",
   } = options;
@@ -199,7 +250,7 @@ export function formatCellValue(
   // String values
   const rawStr = String(value);
   if (inferredType === "date") {
-    const formattedDate = formatIsoDateString(rawStr, locale);
+    const formattedDate = formatIsoDateString(rawStr, locale, dateFormat);
     if (formattedDate) {
       return {
         text: formattedDate,

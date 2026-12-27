@@ -117,9 +117,21 @@ export function HelpPage() {
             <p className="eyebrow">Shortcuts</p>
             <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted">
               <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-primary">
+                /
+              </kbd>{" "}
+              focuses search,{" "}
+              <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-primary">
+                ?
+              </kbd>{" "}
+              opens shortcut help,{" "}
+              <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-primary">
+                Ctrl / ⌘ + Enter
+              </kbd>{" "}
+              submits pasted data, and{" "}
+              <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-primary">
                 Esc
               </kbd>{" "}
-              closes the row inspector, paste dialog and mobile navigation.
+              closes active drawers and dialogs.
             </p>
           </div>
           <div>

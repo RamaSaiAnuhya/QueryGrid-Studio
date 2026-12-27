@@ -103,7 +103,7 @@ export function TableSearchBar({
           placeholder={placeholder}
           className="h-8 w-full rounded-md border border-border bg-raised pl-8 pr-9 font-mono text-[12px] text-primary transition-colors placeholder:font-sans placeholder:text-muted/70 focus:border-accent focus:bg-surface focus:outline-none focus:ring-2 focus:ring-accent/20"
         />
-        {hasQuery && (
+        {hasQuery ? (
           <button
             type="button"
             onClick={handleClear}
@@ -112,6 +112,14 @@ export function TableSearchBar({
           >
             <X size={13} aria-hidden="true" />
           </button>
+        ) : (
+          <kbd
+            aria-hidden="true"
+            title="Press / to focus search"
+            className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] leading-none text-faint sm:inline-block"
+          >
+            /
+          </kbd>
         )}
       </div>
 

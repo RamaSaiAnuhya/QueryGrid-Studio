@@ -2,6 +2,10 @@ import { useMemo, useState } from "react";
 import { SearchX } from "lucide-react";
 import type { ColumnMetadata } from "../../lib/data/columnMetadata";
 import type { DatasetRow } from "../../lib/parsers/types";
+import type {
+  DateDisplayFormat,
+  TableDensity,
+} from "../preferences/preferences";
 import {
   applyColumnFilters,
   isFilterRuleActive,
@@ -36,6 +40,8 @@ export interface DataTableProps {
   sortState?: SortState | null;
   onSortChange?: (nextSort: SortState | null) => void;
   locale?: string;
+  dateFormat?: DateDisplayFormat;
+  density?: TableDensity;
   maxStringLength?: number;
   page?: number;
   pageSize?: number;
@@ -43,6 +49,8 @@ export interface DataTableProps {
   onPageSizeChange?: (pageSize: number) => void;
   selectedRowId?: string | null;
   onSelectRow?: (rowId: string) => void;
+  hasExternalFilters?: boolean;
+  onClearExternalFilters?: () => void;
   emptyMessage?: string;
 }
 
@@ -61,6 +69,8 @@ export function DataTable({
   sortState: controlledSortState,
   onSortChange,
   locale,
+  dateFormat,
+  density = "comfortable",
   maxStringLength,
   page: controlledPage,
   pageSize: controlledPageSize,
@@ -68,6 +78,8 @@ export function DataTable({
   onPageSizeChange,
   selectedRowId = null,
   onSelectRow,
+  hasExternalFilters = false,
+  onClearExternalFilters,
   emptyMessage = "No rows match the current view.",
 }: DataTableProps) {
   const [internalPage, setInternalPage] = useState(0);
@@ -177,6 +189,19 @@ export function DataTable({
     return sortedRows.slice(start, start + pageSize);
   }, [sortedRows, clampedPage, pageSize]);
 
+  if (columns.length === 0 && rows.length === 0) {
+    return (
+      <div className="rounded-xl border border-border bg-surface p-8 text-center">
+        <p className="text-[13px] font-medium text-primary">
+          This dataset is empty
+        </p>
+        <p className="mt-1 text-pretty text-[12px] text-muted">
+          {emptyMessage}
+        </p>
+      </div>
+    );
+  }
+
   if (columns.length === 0) {
     return (
       <div className="rounded-xl border border-border bg-surface p-6 text-center text-sm text-muted">
@@ -185,8 +210,34 @@ export function DataTable({
     );
   }
 
-  const hasActiveViewFilters =
-    searchQuery.trim().length > 0 || activeFilterCount > 0;
+  const hasSearch = searchQuery.trim().length > 0;
+  const hasFilters = activeFilterCount > 0 || hasExternalFilters;
+  const hasActiveViewFilters = hasSearch || hasFilters;
+
+  const emptyStateTitle =
+    hasSearch && hasFilters
+      ? "No rows match your search and filters"
+      : hasSearch
+        ? `No rows match "${searchQuery.trim()}"`
+        : hasFilters
+          ? "No rows match the active filters"
+          : "This dataset is empty";
+
+  const emptyStateDescription =
+    hasSearch && hasFilters
+      ? "Try a broader search term or remove one or more active filters."
+      : hasSearch
+        ? "Check for typos or clear the search query to view all rows."
+        : hasFilters
+          ? "Adjust or clear the active column, advanced, or quality filters."
+          : emptyMessage;
+
+  const emptyResetLabel =
+    hasSearch && hasFilters
+      ? "Reset search & filters"
+      : hasSearch
+        ? "Clear search"
+        : "Clear filters";
 
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-surface">
@@ -236,23 +287,22 @@ export function DataTable({
                     <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-raised text-muted">
                       <SearchX size={16} aria-hidden="true" />
                     </span>
-                    <p className="text-[13px] font-medium text-primary">
-                      {hasActiveViewFilters
-                        ? "No rows match this view"
-                        : "Nothing to show"}
+                    <p className="wrap-break-word text-[13px] font-medium text-primary">
+                      {emptyStateTitle}
                     </p>
                     <p className="text-pretty text-[12px] text-muted">
-                      {hasActiveViewFilters
-                        ? "Try a broader search or remove one of the active column filters."
-                        : emptyMessage}
+                      {emptyStateDescription}
                     </p>
                     {hasActiveViewFilters && (
                       <button
                         type="button"
-                        onClick={handleClearAllFilters}
+                        onClick={() => {
+                          handleClearAllFilters();
+                          onClearExternalFilters?.();
+                        }}
                         className={`${btnSecondary} mt-1 h-8 text-xs`}
                       >
-                        Reset search &amp; filters
+                        {emptyResetLabel}
                       </button>
                     )}
                   </div>
@@ -266,6 +316,8 @@ export function DataTable({
                   columns={columns}
                   metadataByColumn={metadataByColumn}
                   locale={locale}
+                  dateFormat={dateFormat}
+                  density={density}
                   maxStringLength={maxStringLength}
                   isSelected={selectedRowId === item.rowId}
                   onSelectRow={onSelectRow}

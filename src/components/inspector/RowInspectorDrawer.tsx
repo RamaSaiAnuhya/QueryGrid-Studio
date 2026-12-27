@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Copy, X } from "lucide-react";
 import type { DatasetRow } from "../../lib/parsers/types";
 import { copyTextToClipboard } from "../../components/utils/clipboard";
+import { useToast } from "../../context/useToast";
 import { JsonValueTree, type CopyFeedbackState } from "./JsonValueTree";
 import { btnSecondary, focusRing } from "../ui/styles";
 
@@ -38,6 +39,12 @@ export function RowInspectorDrawer({
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const resetTimerRef = useRef<number | null>(null);
+  const onCloseRef = useRef(onClose);
+  const { showToast } = useToast();
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
   const [copyFeedback, setCopyFeedback] = useState<CopyFeedbackState | null>(
     null,
   );
@@ -69,7 +76,8 @@ export function RowInspectorDrawer({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        onClose();
+        event.stopPropagation();
+        onCloseRef.current();
         return;
       }
 
@@ -113,7 +121,7 @@ export function RowInspectorDrawer({
         });
       }
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!activeRecord) {
     return null;
@@ -124,6 +132,15 @@ export function RowInspectorDrawer({
       window.clearTimeout(resetTimerRef.current);
     }
     setCopyFeedback(next);
+    showToast({
+      tone: next.status === "copied" ? "success" : "error",
+      title:
+        next.status === "copied"
+          ? "Copied to clipboard"
+          : "Clipboard copy failed",
+      description: next.message,
+      durationMs: next.status === "copied" ? 2200 : 4500,
+    });
     resetTimerRef.current = window.setTimeout(() => {
       setCopyFeedback(null);
       resetTimerRef.current = null;

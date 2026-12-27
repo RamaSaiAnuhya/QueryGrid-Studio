@@ -1,6 +1,11 @@
 import type { InferredColumnType } from "../../lib/data/inferType";
 import type { CellValue } from "../../lib/parsers/types";
 import {
+  getDensityCellPadding,
+  type DateDisplayFormat,
+  type TableDensity,
+} from "../preferences/preferences";
+import {
   formatCellValue,
   type FormattedValueKind,
 } from "../../lib/table/formatCellValue";
@@ -9,6 +14,8 @@ export interface TableCellProps {
   value: CellValue | undefined;
   inferredType?: InferredColumnType;
   locale?: string;
+  dateFormat?: DateDisplayFormat;
+  density?: TableDensity;
   maxStringLength?: number;
 }
 
@@ -27,11 +34,13 @@ export function CellContent({
   value,
   inferredType,
   locale,
+  dateFormat,
   maxStringLength,
 }: TableCellProps) {
   const formatted = formatCellValue(value, {
     inferredType,
     locale,
+    dateFormat,
     maxStringLength,
   });
 
@@ -50,11 +59,14 @@ export function TableCell({
   value,
   inferredType,
   locale,
+  dateFormat,
+  density = "comfortable",
   maxStringLength,
 }: TableCellProps) {
   const formatted = formatCellValue(value, {
     inferredType,
     locale,
+    dateFormat,
     maxStringLength,
   });
 
@@ -62,7 +74,7 @@ export function TableCell({
     <td
       data-value-kind={formatted.kind}
       title={formatted.title}
-      className={`max-w-70 truncate whitespace-nowrap px-3 py-2 font-mono text-[12px] leading-5 ${formatted.kind === "number" ? "text-right" : ""} ${KIND_CLASSES[formatted.kind]}`}
+      className={`max-w-70 truncate whitespace-nowrap font-mono ${getDensityCellPadding(density)} ${formatted.kind === "number" ? "text-right" : ""} ${KIND_CLASSES[formatted.kind]}`}
     >
       {formatted.text}
     </td>

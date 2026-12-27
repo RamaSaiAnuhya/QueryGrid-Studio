@@ -1,5 +1,5 @@
-import { Menu, Moon, Sun } from "lucide-react";
-import { useTheme } from "../../context/useTheme";
+import { Keyboard, Menu, Moon, Sun } from "lucide-react";
+import { useDataset } from "../../context/useDataset";
 import { focusRing } from "../ui/styles";
 
 export interface NavItem {
@@ -12,10 +12,16 @@ interface HeaderProps {
   title: string;
   dataset?: string;
   onOpenSidebar: () => void;
+  onOpenShortcuts?: () => void;
 }
 
-export function Header({ title, dataset, onOpenSidebar }: HeaderProps) {
-  const { isDark, toggleTheme } = useTheme();
+export function Header({
+  title,
+  dataset,
+  onOpenSidebar,
+  onOpenShortcuts,
+}: HeaderProps) {
+  const { isDark, toggleTheme } = useDataset();
   const hasDataset = Boolean(dataset);
 
   return (
@@ -57,6 +63,18 @@ export function Header({ title, dataset, onOpenSidebar }: HeaderProps) {
           />
           <span className="truncate">{dataset ?? "No dataset"}</span>
         </span>
+
+        {onOpenShortcuts && (
+          <button
+            type="button"
+            onClick={onOpenShortcuts}
+            aria-label="Keyboard shortcuts (?)"
+            title="Keyboard shortcuts (?)"
+            className={`hidden h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-raised hover:text-primary sm:inline-flex ${focusRing}`}
+          >
+            <Keyboard size={16} aria-hidden="true" />
+          </button>
+        )}
 
         <button
           type="button"

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import Papa from "papaparse";
-import { serializeRowsToCsv } from "./csv";
+import { serializeRowsToCsv, neutralizeCsvFormula } from "./csv";
 
 describe("serializeRowsToCsv", () => {
   const options = {
@@ -97,5 +97,59 @@ describe("serializeRowsToCsv", () => {
     });
 
     expect(result.content.endsWith("\n")).toBe(true);
+  });
+
+  it("neutralizes formula-like cell strings and headers without corrupting numbers", () => {
+    const result = serializeRowsToCsv(
+      [
+        {
+          name: "=SUM(A1:A2)",
+          note: "+cmd|' /C calc'!A0",
+          city: "@SUM(1+1)",
+          active: -42.5,
+        },
+        {
+          name: "-1+2",
+          note: '\t=HYPERLINK("http://evil")',
+          city: "  -calc",
+          active: "-100.25",
+        },
+      ],
+      {
+        columnScope: "all",
+        allColumns: ["name", "note", "city", "active"],
+        visibleColumns: ["name"],
+      },
+    );
+
+    const parsed = Papa.parse<Record<string, string>>(result.content, {
+      header: true,
+      skipEmptyLines: true,
+    });
+
+    expect(parsed.data[0]).toEqual({
+      name: "'=SUM(A1:A2)",
+      note: "'+cmd|' /C calc'!A0",
+      city: "'@SUM(1+1)",
+      active: "-42.5",
+    });
+    expect(parsed.data[1]).toEqual({
+      name: "'-1+2",
+      note: '\'\t=HYPERLINK("http://evil")',
+      city: "'  -calc",
+      active: "-100.25",
+    });
+  });
+
+  it("preserves normal text, emails, hyphenated strings, and plain numeric strings", () => {
+    expect(neutralizeCsvFormula("")).toBe("");
+    expect(neutralizeCsvFormula("Hello world")).toBe("Hello world");
+    expect(neutralizeCsvFormula("user@example.com")).toBe("user@example.com");
+    expect(neutralizeCsvFormula("order-123")).toBe("order-123");
+    expect(neutralizeCsvFormula("-42")).toBe("-42");
+    expect(neutralizeCsvFormula("-3.14")).toBe("-3.14");
+    expect(neutralizeCsvFormula("+12.5")).toBe("+12.5");
+    expect(neutralizeCsvFormula("-1e5")).toBe("-1e5");
+    expect(neutralizeCsvFormula("=1+1")).toBe("'=1+1");
   });
 });

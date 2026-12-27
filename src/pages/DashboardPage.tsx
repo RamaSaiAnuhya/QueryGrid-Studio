@@ -25,11 +25,13 @@ import type {
 } from "../lib/parsers/types";
 import type { InferredColumnType } from "../lib/data/inferType";
 import { calculateDatasetMetadata } from "../lib/data/columnMetadata";
-import {
-  profileDatasetQuality,
-  type QualityCheckOptions,
-} from "../lib/quality";
+import { profileDatasetQuality } from "../lib/quality";
 import { attachRowIds } from "../lib/table/rowIdentity";
+import {
+  getDensityCellPadding,
+  type DateDisplayFormat,
+  type TableDensity,
+} from "../lib/preferences/preferences";
 import { formatCellValue } from "../lib/table/formatCellValue";
 import { PageHeader } from "../components/common/PageHeader";
 import { TypeTag } from "../components/common/TypeTag";
@@ -51,13 +53,6 @@ export interface DashboardPageProps {
   onLoadSample?: (dataset: ParsedDataset) => void;
   onParseError?: (error: ParseError) => void;
 }
-
-const DEFAULT_QUALITY_OPTIONS: QualityCheckOptions = {
-  datePolicy: "strict_iso",
-  checkSuspiciousWhitespace: true,
-  checkInconsistentCategories: true,
-  maxCategoricalCardinality: 25,
-};
 
 const TYPE_ORDER: InferredColumnType[] = [
   "string",
@@ -149,11 +144,15 @@ function MetricCell({
 function PreviewCell({
   value,
   inferredType,
+  dateFormat,
+  density,
 }: {
   value: CellValue | undefined;
   inferredType?: InferredColumnType;
+  dateFormat?: DateDisplayFormat;
+  density: TableDensity;
 }) {
-  const formatted = formatCellValue(value, { inferredType });
+  const formatted = formatCellValue(value, { inferredType, dateFormat });
   const tone =
     formatted.kind === "number"
       ? "text-right text-primary tabular-nums"
@@ -168,7 +167,7 @@ function PreviewCell({
   return (
     <td
       title={formatted.title}
-      className={`max-w-60 truncate whitespace-nowrap px-3 py-2 font-mono text-[12px] ${tone}`}
+      className={`max-w-60 truncate whitespace-nowrap font-mono ${getDensityCellPadding(density)} ${tone}`}
     >
       {formatted.text}
     </td>
@@ -176,8 +175,13 @@ function PreviewCell({
 }
 
 function EmptyWorkbench({ onLoadSample, onParseError }: DashboardPageProps) {
+  const { preferences } = useDataset();
   const [isPasteOpen, setIsPasteOpen] = useState(false);
   const [sampleError, setSampleError] = useState<ParseError | null>(null);
+  const resolvedDelimiter =
+    preferences.defaultDelimiter === "auto"
+      ? undefined
+      : preferences.defaultDelimiter;
 
   const handleSample = (sample: SampleDatasetDefinition) => {
     setSampleError(null);
@@ -350,6 +354,7 @@ function EmptyWorkbench({ onLoadSample, onParseError }: DashboardPageProps) {
 
       <PasteDataDialog
         isOpen={isPasteOpen}
+        defaultDelimiter={resolvedDelimiter}
         onClose={() => setIsPasteOpen(false)}
         onDatasetParsed={(dataset) => {
           onLoadSample?.(dataset);
@@ -369,7 +374,13 @@ function LoadedWorkbench({
   onLoadSample?: (dataset: ParsedDataset) => void;
   onParseError?: (error: ParseError) => void;
 }) {
+  const { qualityOptions, preferences } = useDataset();
   const [isPasteOpen, setIsPasteOpen] = useState(false);
+  const previewLimit = preferences.maxPreviewRows;
+  const resolvedDelimiter =
+    preferences.defaultDelimiter === "auto"
+      ? undefined
+      : preferences.defaultDelimiter;
 
   const metadataByColumn = useMemo(
     () => calculateDatasetMetadata(dataset),
@@ -377,15 +388,14 @@ function LoadedWorkbench({
   );
 
   const qualityReport = useMemo(
-    () =>
-      profileDatasetQuality(
-        attachRowIds(dataset.rows),
-        DEFAULT_QUALITY_OPTIONS,
-      ),
-    [dataset],
+    () => profileDatasetQuality(attachRowIds(dataset.rows), qualityOptions),
+    [dataset, qualityOptions],
   );
 
-  const previewRows = useMemo(() => dataset.rows.slice(0, 5), [dataset]);
+  const previewRows = useMemo(
+    () => dataset.rows.slice(0, previewLimit),
+    [dataset, previewLimit],
+  );
 
   const totalMissing = useMemo(
     () =>
@@ -498,7 +508,7 @@ function LoadedWorkbench({
         <MetricCell
           label="Health score"
           value={`${qualityReport.score}`}
-          hint={`${qualityReport.findings.length} ${qualityReport.findings.length === 1 ? "finding" : "findings"} under default policy`}
+          hint={`${qualityReport.findings.length} ${qualityReport.findings.length === 1 ? "finding" : "findings"} under active policy`}
           tone={
             qualityReport.score >= 80
               ? "text-success"
@@ -627,7 +637,10 @@ function LoadedWorkbench({
               <div
                 className={`h-full rounded-full ${scoreTone}`}
                 style={{
-                  width: `${Math.max(2, Math.min(100, qualityReport.score))}%`,
+                  width:
+                    qualityReport.score > 0
+                      ? `${Math.max(2, Math.min(100, qualityReport.score))}%`
+                      : "0%",
                 }}
               />
             </div>
@@ -669,7 +682,7 @@ function LoadedWorkbench({
               </ul>
             ) : (
               <p className="mt-3 border-t border-border pt-3 text-[12px] text-muted">
-                No quality issues detected under the default policy.
+                No quality issues detected under the active policy.
               </p>
             )}
 
@@ -728,7 +741,7 @@ function LoadedWorkbench({
           <div>
             <p className="eyebrow">Preview</p>
             <h2 className="mt-0.5 text-[15px] font-semibold tracking-[-0.01em] text-primary">
-              First {Math.min(5, dataset.rows.length)} of{" "}
+              First {Math.min(previewLimit, dataset.rows.length)} of{" "}
               {dataset.rowCount.toLocaleString()} rows
             </h2>
           </div>
@@ -762,20 +775,33 @@ function LoadedWorkbench({
               </tr>
             </thead>
             <tbody>
-              {previewRows.map((row, rowIndex) => (
-                <tr
-                  key={rowIndex}
-                  className="border-b border-border/70 last:border-0"
-                >
-                  {dataset.columns.map((column) => (
-                    <PreviewCell
-                      key={column}
-                      value={row[column]}
-                      inferredType={metadataByColumn[column]?.inferredType}
-                    />
-                  ))}
+              {previewRows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={Math.max(1, dataset.columns.length)}
+                    className="px-4 py-8 text-center text-[12.5px] text-muted"
+                  >
+                    This dataset has 0 rows to preview.
+                  </td>
                 </tr>
-              ))}
+              ) : (
+                previewRows.map((row, rowIndex) => (
+                  <tr
+                    key={rowIndex}
+                    className="border-b border-border/70 last:border-0"
+                  >
+                    {dataset.columns.map((column) => (
+                      <PreviewCell
+                        key={column}
+                        value={row[column]}
+                        inferredType={metadataByColumn[column]?.inferredType}
+                        dateFormat={preferences.dateDisplayFormat}
+                        density={preferences.tableDensity}
+                      />
+                    ))}
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -783,6 +809,7 @@ function LoadedWorkbench({
 
       <PasteDataDialog
         isOpen={isPasteOpen}
+        defaultDelimiter={resolvedDelimiter}
         onClose={() => setIsPasteOpen(false)}
         onDatasetParsed={(nextDataset) => {
           onLoadSample?.(nextDataset);

@@ -14,6 +14,11 @@ import {
 import { ArrowDown, ArrowUp, ChevronsUpDown, SearchX } from "lucide-react";
 import type { ColumnMetadata } from "../data/columnMetadata";
 import type { CellValue, DatasetRow } from "../parsers/types";
+import {
+  getDensityCellPadding,
+  type DateDisplayFormat,
+  type TableDensity,
+} from "../preferences/preferences";
 import { ActiveFiltersBar } from "../../lib/table/ActiveFiltersBar";
 import { CellContent } from "../../lib/table/TableCell";
 import { TablePagination } from "../../lib/table/TablePagination";
@@ -27,7 +32,7 @@ import {
   getTanStackRowId,
   queryGridColumnFilterFn,
 } from "./tanstackAdapters";
-import { focusRing } from "../../components/ui/styles";
+import { btnSecondary, focusRing } from "../../components/ui/styles";
 
 type ColumnVisibilityMap = Record<string, boolean>;
 
@@ -48,10 +53,14 @@ export interface TanStackDataTableProps {
   sortState?: SortState | null;
   onSortChange?: (sort: SortState | null) => void;
   locale?: string;
+  dateFormat?: DateDisplayFormat;
+  density?: TableDensity;
   maxStringLength?: number;
   pageSize?: number;
   selectedRowId?: string | null;
   onSelectRow?: (rowId: string) => void;
+  hasExternalFilters?: boolean;
+  onClearExternalFilters?: () => void;
   emptyMessage?: string;
 }
 
@@ -68,10 +77,14 @@ export function TanStackDataTable({
   sortState: controlledSort,
   onSortChange,
   locale,
+  dateFormat,
+  density = "comfortable",
   maxStringLength,
   pageSize: initialPageSize = 25,
   selectedRowId = null,
   onSelectRow,
+  hasExternalFilters = false,
+  onClearExternalFilters,
   emptyMessage = "No rows match the current view.",
 }: TanStackDataTableProps) {
   const [internalVisibility, setInternalVisibility] =
@@ -134,12 +147,13 @@ export function TanStackDataTable({
               value={getValue<CellValue | undefined>()}
               inferredType={inferredType}
               locale={locale}
+              dateFormat={dateFormat}
               maxStringLength={maxStringLength}
             />
           ),
         };
       }),
-    [columns, metadataByColumn, locale, maxStringLength],
+    [columns, metadataByColumn, locale, dateFormat, maxStringLength],
   );
 
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -249,6 +263,19 @@ export function TanStackDataTable({
     setPagination((prev) => ({ ...prev, pageIndex: 0 }));
   };
 
+  if (columns.length === 0 && rows.length === 0) {
+    return (
+      <div className="rounded-xl border border-border bg-surface p-8 text-center">
+        <p className="text-[13px] font-medium text-primary">
+          This dataset is empty
+        </p>
+        <p className="mt-1 text-pretty text-[12px] text-muted">
+          {emptyMessage}
+        </p>
+      </div>
+    );
+  }
+
   if (visibleLeafColumns.length === 0) {
     return (
       <div className="rounded-xl border border-border bg-surface p-6 text-center text-sm text-muted">
@@ -257,9 +284,35 @@ export function TanStackDataTable({
     );
   }
 
-  const hasActiveViewFilters =
-    globalFilter.trim().length > 0 ||
-    Object.values(filterRules).some(isFilterRuleActive);
+  const hasSearch = globalFilter.trim().length > 0;
+  const hasFilters =
+    Object.values(filterRules).some(isFilterRuleActive) || hasExternalFilters;
+  const hasActiveViewFilters = hasSearch || hasFilters;
+
+  const emptyStateTitle =
+    hasSearch && hasFilters
+      ? "No rows match your search and filters"
+      : hasSearch
+        ? `No rows match "${globalFilter.trim()}"`
+        : hasFilters
+          ? "No rows match the active filters"
+          : "This dataset is empty";
+
+  const emptyStateDescription =
+    hasSearch && hasFilters
+      ? "Try a broader search term or remove one or more active filters."
+      : hasSearch
+        ? "Check for typos or clear the search query to view all rows."
+        : hasFilters
+          ? "Adjust or clear the active column, advanced, or quality filters."
+          : emptyMessage;
+
+  const emptyResetLabel =
+    hasSearch && hasFilters
+      ? "Reset search & filters"
+      : hasSearch
+        ? "Clear search"
+        : "Clear filters";
 
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-surface">
@@ -348,7 +401,7 @@ export function TanStackDataTable({
                               ) : (
                                 <ChevronsUpDown
                                   size={12}
-                                  className="opacity-0 transition-opacity group-hover/sort:opacity-100"
+                                  className="opacity-55 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/sort:opacity-100"
                                 />
                               )}
                             </span>
@@ -373,16 +426,24 @@ export function TanStackDataTable({
                     <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-raised text-muted">
                       <SearchX size={16} aria-hidden="true" />
                     </span>
-                    <p className="text-[13px] font-medium text-primary">
-                      {hasActiveViewFilters
-                        ? "No rows match this view"
-                        : "Nothing to show"}
+                    <p className="wrap-break-word text-[13px] font-medium text-primary">
+                      {emptyStateTitle}
                     </p>
                     <p className="text-pretty text-[12px] text-muted">
-                      {hasActiveViewFilters
-                        ? "Try a broader search or remove one of the active column filters."
-                        : emptyMessage}
+                      {emptyStateDescription}
                     </p>
+                    {hasActiveViewFilters && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleClearAllFilters();
+                          onClearExternalFilters?.();
+                        }}
+                        className={`${btnSecondary} mt-1 h-8 text-xs`}
+                      >
+                        {emptyResetLabel}
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>
@@ -428,7 +489,7 @@ export function TanStackDataTable({
                     {row.getVisibleCells().map((cell) => (
                       <td
                         key={cell.id}
-                        className="whitespace-nowrap px-3 py-2 font-mono text-[12px] leading-5"
+                        className={`whitespace-nowrap font-mono ${getDensityCellPadding(density)}`}
                       >
                         {flexRender(
                           cell.column.columnDef.cell,

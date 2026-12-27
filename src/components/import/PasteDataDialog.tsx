@@ -14,6 +14,7 @@ import type {
   ParsedDataset,
   SupportedFormat,
 } from "../../lib/parsers/types";
+import { isSubmitShortcut } from "../../lib/shortcuts/shortcuts";
 import { btnGhost, btnPrimary, btnSecondary, focusRing } from "../ui/styles";
 
 export type PasteFormat = Extract<SupportedFormat, "json" | "csv">;
@@ -69,7 +70,7 @@ export function PasteDataDialog({
   onDatasetParsed,
   onParseError,
   onPhaseChange,
-  defaultDelimiter = ",",
+  defaultDelimiter,
   sourceName = "pasted-data",
 }: PasteDataDialogProps) {
   const [format, setFormat] = useState<PasteFormat>("csv");
@@ -80,8 +81,15 @@ export function PasteDataDialog({
 
   const inFlightRef = useRef(false);
   const isMountedRef = useRef(true);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const onCloseRef = useRef(onClose);
   const isParsing = phase === "parsing";
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -99,20 +107,61 @@ export function PasteDataDialog({
   useEffect(() => {
     if (!isOpen) return;
 
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !inFlightRef.current) {
-        onClose();
+        event.preventDefault();
+        event.stopPropagation();
+        onCloseRef.current();
+        return;
+      }
+
+      if (event.key !== "Tab" || !dialogRef.current) return;
+
+      const focusables = Array.from(
+        dialogRef.current.querySelectorAll<HTMLElement>(
+          "a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex='-1'])",
+        ),
+      ).filter((el) => el.offsetParent !== null);
+
+      if (focusables.length === 0) return;
+
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+
+      if (event.shiftKey) {
+        if (active === first || !dialogRef.current.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !dialogRef.current.contains(active)) {
+        event.preventDefault();
+        first.focus();
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
-
-  useEffect(() => {
-    if (!isOpen) return;
     const timer = window.setTimeout(() => textareaRef.current?.focus(), 30);
-    return () => window.clearTimeout(timer);
+
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+
+      const target = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (target && target.isConnected) {
+        window.requestAnimationFrame(() => target.focus());
+      }
+    };
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -207,7 +256,10 @@ export function PasteDataDialog({
         className="animate-fade-in fixed inset-0 bg-black/50 backdrop-blur-[2px]"
       />
 
-      <div className="animate-dialog-in relative z-10 flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-border bg-surface text-primary shadow-2xl sm:rounded-xl">
+      <div
+        ref={dialogRef}
+        className="animate-dialog-in relative z-10 flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-border bg-surface text-primary shadow-2xl sm:rounded-xl"
+      >
         <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4 sm:px-6">
           <div className="min-w-0">
             <p className="eyebrow">Import / paste</p>
@@ -294,6 +346,12 @@ export function PasteDataDialog({
                   transitionPhase("idle");
                 }
               }}
+              onKeyDown={(e) => {
+                if (isSubmitShortcut(e) && rawText.trim() && !isParsing) {
+                  e.preventDefault();
+                  void handleParse();
+                }
+              }}
               rows={12}
               spellCheck={false}
               placeholder={SAMPLE_SNIPPETS[format]}
@@ -339,6 +397,15 @@ export function PasteDataDialog({
           </button>
 
           <div className="flex items-center gap-2">
+            <span className="hidden items-center gap-1 pr-1 font-mono text-[10.5px] text-faint sm:inline-flex">
+              <kbd className="rounded border border-border bg-surface px-1 py-0.5 text-[10px] text-muted">
+                Ctrl / ⌘
+              </kbd>
+              <span>+</span>
+              <kbd className="rounded border border-border bg-surface px-1 py-0.5 text-[10px] text-muted">
+                Enter
+              </kbd>
+            </span>
             <button
               type="button"
               disabled={isParsing}

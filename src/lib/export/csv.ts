@@ -18,6 +18,28 @@ export interface CsvExportOptions {
 
 const INTERNAL_METADATA_KEYS = new Set(["__rowId", "rowId", "sourceIndex"]);
 
+const FORMULA_PREFIX_PATTERN = /^[=+\-@\t\r]/;
+const LEADING_WS_FORMULA_PATTERN = /^[\s\t\r]+[=+\-@]/;
+const PLAIN_NUMERIC_STRING_PATTERN =
+  /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+/**
+ * Neutralizes spreadsheet formula prefixes (=, +, -, @, tab, CR, or leading
+ * whitespace followed by a formula character) while preserving plain numeric
+ * strings such as "-42.5" or "+100".
+ */
+export function neutralizeCsvFormula(value: string): string {
+  if (value.length === 0) return value;
+  if (PLAIN_NUMERIC_STRING_PATTERN.test(value)) return value;
+  if (
+    FORMULA_PREFIX_PATTERN.test(value) ||
+    LEADING_WS_FORMULA_PATTERN.test(value)
+  ) {
+    return `'${value}`;
+  }
+  return value;
+}
+
 function normalizeCsvCell(
   value: unknown,
   seen: WeakSet<object> = new WeakSet(),
@@ -27,7 +49,7 @@ function normalizeCsvCell(
   }
 
   if (typeof value === "string") {
-    return value;
+    return neutralizeCsvFormula(value);
   }
 
   if (typeof value === "boolean") {
@@ -118,13 +140,15 @@ export function serializeRowsToCsv(
     options.visibleColumns,
   );
 
+  const safeFields = columns.map((col) => neutralizeCsvFormula(col));
+
   const matrix = rows.map((row) =>
     columns.map((col) => normalizeCsvCell(row[col])),
   );
 
   const content = Papa.unparse(
     {
-      fields: columns,
+      fields: safeFields,
       data: matrix,
     },
     {

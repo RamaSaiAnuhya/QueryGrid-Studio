@@ -19,7 +19,6 @@ import {
 import { BrandMark } from "../common/BrandMark";
 import { focusRing } from "../ui/styles";
 import { useDataset } from "../../context/useDataset";
-import { useTheme } from "../../context/useTheme";
 
 interface SidebarProps {
   isOpen?: boolean;
@@ -92,8 +91,7 @@ function NavSection({
 }
 
 export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
-  const { activeDataset } = useDataset();
-  const { isDark, toggleTheme } = useTheme();
+  const { activeDataset, isDark, toggleTheme } = useDataset();
 
   useEffect(() => {
     if (!isOpen || !onClose) return;

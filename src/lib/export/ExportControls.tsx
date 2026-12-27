@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Braces, FileDown } from "lucide-react";
+import { Braces, FileDown, Loader2 } from "lucide-react";
 import type { ExportColumnScope, ExportFormat } from "../../lib/export/types";
 import { btnSecondary, panel } from "../../components/ui/styles";
 
@@ -12,6 +12,7 @@ export interface ExportControlsProps {
   onColumnScopeChange: (scope: ExportColumnScope) => void;
   onExport: (format: ExportFormat) => void;
   disabled?: boolean;
+  isExporting?: boolean;
   /** Optional view-mode control rendered beside the export buttons. */
   viewToggle?: ReactNode;
 }
@@ -25,12 +26,20 @@ export function ExportControls({
   onColumnScopeChange,
   onExport,
   disabled = false,
+  isExporting = false,
   viewToggle,
 }: ExportControlsProps) {
   const activeColumnCount =
     columnScope === "all" ? allColumnCount : visibleColumnCount;
 
-  const noRows = disabled || filteredRowCount === 0;
+  const noRows = disabled || isExporting || filteredRowCount === 0;
+  const exportDisabledTitle = isExporting
+    ? "Export in progress…"
+    : disabled
+      ? "No columns available to export"
+      : filteredRowCount === 0
+        ? "No matching rows to export"
+        : undefined;
 
   const scopeOptions: Array<{ value: ExportColumnScope; label: string }> = [
     { value: "all", label: `All columns (${allColumnCount})` },
@@ -95,20 +104,30 @@ export function ExportControls({
         <button
           type="button"
           disabled={noRows}
+          title={exportDisabledTitle}
           onClick={() => onExport("csv")}
           className={`${btnSecondary} h-8 text-xs`}
         >
-          <FileDown size={14} aria-hidden="true" />
-          Export CSV
+          {isExporting ? (
+            <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+          ) : (
+            <FileDown size={14} aria-hidden="true" />
+          )}
+          {isExporting ? "Exporting…" : "Export CSV"}
         </button>
         <button
           type="button"
           disabled={noRows}
+          title={exportDisabledTitle}
           onClick={() => onExport("json")}
           className={`${btnSecondary} h-8 text-xs`}
         >
-          <Braces size={14} aria-hidden="true" />
-          Export JSON
+          {isExporting ? (
+            <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+          ) : (
+            <Braces size={14} aria-hidden="true" />
+          )}
+          {isExporting ? "Exporting…" : "Export JSON"}
         </button>
       </div>
     </div>

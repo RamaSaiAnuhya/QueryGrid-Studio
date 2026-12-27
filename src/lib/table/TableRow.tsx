@@ -1,4 +1,8 @@
 import type { ColumnMetadata } from "../../lib/data/columnMetadata";
+import type {
+  DateDisplayFormat,
+  TableDensity,
+} from "../preferences/preferences";
 import type { KeyedRow } from "../../lib/table/rowIdentity";
 import { TableCell } from "./TableCell";
 
@@ -7,6 +11,8 @@ export interface TableRowProps {
   columns: string[];
   metadataByColumn?: Record<string, ColumnMetadata>;
   locale?: string;
+  dateFormat?: DateDisplayFormat;
+  density?: TableDensity;
   maxStringLength?: number;
   isSelected?: boolean;
   onSelectRow?: (rowId: string) => void;
@@ -14,11 +20,19 @@ export interface TableRowProps {
   rowNumber?: number;
 }
 
+const GUTTER_PADDING: Record<TableDensity, string> = {
+  compact: "px-2 py-1",
+  comfortable: "px-2 py-2",
+  spacious: "px-2 py-3",
+};
+
 export function TableRow({
   item,
   columns,
   metadataByColumn,
   locale,
+  dateFormat,
+  density = "comfortable",
   maxStringLength,
   isSelected = false,
   onSelectRow,
@@ -46,7 +60,7 @@ export function TableRow({
       {typeof rowNumber === "number" && (
         <td
           aria-hidden="true"
-          className={`w-10 border-r px-2 py-2 text-right align-middle font-mono text-[10.5px] tabular-nums transition-colors ${
+          className={`w-10 border-r text-right align-middle font-mono text-[10.5px] tabular-nums transition-colors ${GUTTER_PADDING[density]} ${
             isSelected
               ? "border-mark bg-mark font-semibold text-mark-ink"
               : "border-border/60 text-faint group-hover/row:text-muted"
@@ -62,6 +76,8 @@ export function TableRow({
           value={item.row[col]}
           inferredType={metadataByColumn?.[col]?.inferredType}
           locale={locale}
+          dateFormat={dateFormat}
+          density={density}
           maxStringLength={maxStringLength}
         />
       ))}

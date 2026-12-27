@@ -1,4 +1,4 @@
-import { useMemo, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle,
@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Table2,
   Trash2,
+  X,
 } from "lucide-react";
 import FileUpload from "../components/import/FileUpload";
 import PasteDataDialog from "../components/import/PasteDataDialog";
@@ -19,6 +20,8 @@ import {
   type TableEngine,
 } from "../lib/table/TableEngineSwitch";
 import { useDataset } from "../context/useDataset";
+import { useToast } from "../context/useToast";
+import { ConfirmDialog } from "../components/common/ConfirmDialog";
 import { calculateDatasetMetadata } from "../lib/data/columnMetadata";
 import {
   createEmptyExpression,
@@ -37,7 +40,11 @@ import { DatasetSummaryCards } from "../components/stats/DatasetSummaryCards";
 import { NumericStatsTable } from "../components/stats/NumericStatsTable";
 import { calculateDatasetNumericStats } from "../components/stats/numericStats";
 import { CategoricalStatsPanel } from "../components/stats/CategoricalStatsPanel";
-import type { DatasetRow } from "../lib/parsers/types";
+import type {
+  DatasetRow,
+  ParseError,
+  ParsedDataset,
+} from "../lib/parsers/types";
 import {
   RowInspectorDrawer,
   type InspectedRowRecord,
@@ -45,10 +52,7 @@ import {
 import { attachRowIds } from "../lib/table/rowIdentity";
 import { filterRowsByGlobalSearch } from "../lib/table/globalSearch";
 import { DataQualityPanel } from "../lib/quality/DataQualityPanel";
-import {
-  profileDatasetQuality,
-  type QualityCheckOptions,
-} from "../lib/quality";
+import { profileDatasetQuality } from "../lib/quality";
 import { ExportControls } from "../lib/export/ExportControls";
 import {
   exportFilteredDataset,
@@ -88,18 +92,29 @@ const IMPORT_STEPS = [
 export function ImportDataPage() {
   const {
     activeDataset,
+    activeDatasetId,
     hasRawRecords,
     importPhase,
     lastError,
+    qualityOptions,
+    preferences,
     setDataset,
     recordImportError,
+    clearImportError,
     setImportPhase,
+    setQualityOptions,
     clearDataset: clearDatasetFromContext,
   } = useDataset();
 
+  const { showToast } = useToast();
   const [isPasteOpen, setIsPasteOpen] = useState(false);
   const [previewMode, setPreviewMode] = useState<PreviewMode>("table");
   const [activeTab, setActiveTab] = useState<WorkbenchTab>("data");
+  const [confirmAction, setConfirmAction] = useState<
+    null | "clear-dataset" | "reset-defaults"
+  >(null);
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [engineByDataset, setEngineByDataset] = useState<
     Record<string, TableEngine>
   >({});
@@ -118,18 +133,58 @@ export function ImportDataPage() {
   const [selectedRowByDataset, setSelectedRowByDataset] = useState<
     Record<string, string | null>
   >({});
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchByDataset, setSearchByDataset] = useState<
+    Record<string, string>
+  >({});
 
-  const datasetKey = activeDataset
-    ? `${activeDataset.sourceName}:${activeDataset.rowCount}:${activeDataset.columns.join("|")}`
-    : "";
+  const datasetKey = activeDatasetId ?? "";
+  const searchQuery = activeDataset ? (searchByDataset[datasetKey] ?? "") : "";
+  const setSearchQuery = (nextQuery: string) => {
+    if (!activeDataset) return;
+    setSearchByDataset((prev) => ({ ...prev, [datasetKey]: nextQuery }));
+  };
+  const resolvedDelimiter =
+    preferences.defaultDelimiter === "auto"
+      ? undefined
+      : preferences.defaultDelimiter;
 
-  const [qualityOptions, setQualityOptions] = useState<QualityCheckOptions>({
-    datePolicy: "strict_iso",
-    checkSuspiciousWhitespace: true,
-    checkInconsistentCategories: true,
-    maxCategoricalCardinality: 25,
-  });
+  // Allow global "/" shortcut to switch to Data tab and focus search input.
+  useEffect(() => {
+    const handleFocusSearch = () => {
+      if (!activeDataset) return;
+      setActiveTab("data");
+      setPreviewMode("table");
+      window.requestAnimationFrame(() => {
+        const input = document.getElementById(
+          "table-global-search",
+        ) as HTMLInputElement | null;
+        input?.focus();
+        input?.select();
+      });
+    };
+    window.addEventListener("querygrid:focus-search", handleFocusSearch);
+    return () =>
+      window.removeEventListener("querygrid:focus-search", handleFocusSearch);
+  }, [activeDataset]);
+
+  const handleDatasetImported = (dataset: ParsedDataset) => {
+    setDataset(dataset);
+    setExportError(null);
+    showToast({
+      tone: "success",
+      title: `Loaded ${dataset.sourceName}`,
+      description: `${dataset.rowCount.toLocaleString()} rows · ${dataset.columns.length} columns`,
+    });
+  };
+
+  const handleImportFailed = (error: ParseError) => {
+    recordImportError(error);
+    showToast({
+      tone: "error",
+      title: "Import failed",
+      description: `${error.code}: ${error.message}`,
+    });
+  };
 
   const [qualityRowIdFilter, setQualityRowIdFilter] =
     useState<Set<string> | null>(null);
@@ -168,9 +223,16 @@ export function ImportDataPage() {
   };
 
   const clearDataset = () => {
+    const name = activeDataset?.sourceName;
     handleClearQualityFilter();
     clearDatasetFromContext();
+    setExportError(null);
     setActiveTab("data");
+    showToast({
+      tone: "info",
+      title: name ? `Cleared ${name}` : "Dataset cleared",
+      description: "Import a new file or paste rows to begin again.",
+    });
   };
 
   const tableEngine: TableEngine = activeDataset
@@ -286,21 +348,25 @@ export function ImportDataPage() {
   );
 
   const hasActiveColumnFilters = Object.keys(columnFilters).length > 0;
+  const hasActiveAstFilters = filterExpression.root.nodes.length > 0;
   const hasActiveQualityFilter = effectiveQualityRowIdFilter !== null;
+  const hasActiveSearch = searchQuery.trim().length > 0;
   const isFilteredDataset = Boolean(
     activeDataset &&
-    (pipelineRows.length !== activeDataset.rowCount ||
+    (exportRows.length !== activeDataset.rowCount ||
       hasActiveColumnFilters ||
-      hasActiveQualityFilter),
+      hasActiveAstFilters ||
+      hasActiveQualityFilter ||
+      hasActiveSearch),
   );
 
   const numericStats = useMemo(() => {
     if (!activeDataset) return [];
-    return calculateDatasetNumericStats(pipelineRows, activeDataset.columns, {
+    return calculateDatasetNumericStats(exportRows, activeDataset.columns, {
       metadataByColumn,
       parseNumericStrings: true,
     });
-  }, [activeDataset, pipelineRows, metadataByColumn]);
+  }, [activeDataset, exportRows, metadataByColumn]);
 
   const leadingZeroColumns = useMemo(() => {
     if (!activeDataset) return [];
@@ -314,8 +380,8 @@ export function ImportDataPage() {
 
   const visibleRowIds = useMemo(() => {
     if (!activeDataset) return new Set<string>();
-    return new Set(pipelineKeyedRows.map((entry) => entry.rowId));
-  }, [activeDataset, pipelineKeyedRows]);
+    return new Set(exportKeyedRows.map((entry) => entry.rowId));
+  }, [activeDataset, exportKeyedRows]);
 
   const effectiveSelectedRowId = useMemo(() => {
     if (!activeDataset || selectedRowId === null) return null;
@@ -328,27 +394,59 @@ export function ImportDataPage() {
       (entry) => entry.rowId === effectiveSelectedRowId,
     );
     if (!match) return null;
+    const rawRecord = activeDataset.rawRecords?.[match.sourceIndex];
     return {
       rowId: match.rowId,
       sourceIndex: match.sourceIndex,
-      row: match.row,
+      row: (rawRecord as DatasetRow) ?? match.row,
     };
   }, [activeDataset, keyedRows, effectiveSelectedRowId]);
 
   const [exportColumnScope, setExportColumnScope] =
     useState<ExportColumnScope>("visible");
 
-  const handleExport = (format: ExportFormat) => {
-    if (!activeDataset) return;
+  const handleExport = async (format: ExportFormat) => {
+    if (!activeDataset || isExporting) return;
+    setExportError(null);
+    setIsExporting(true);
 
-    exportFilteredDataset({
-      sourceName: activeDataset.sourceName,
-      format,
-      columnScope: exportColumnScope,
-      rows: exportRows,
-      allColumns: activeDataset.columns,
-      visibleColumns,
+    // Yield one frame so the button loading spinner paints before serialization.
+    await new Promise<void>((resolve) => {
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => resolve());
+      } else {
+        setTimeout(resolve, 0);
+      }
     });
+
+    try {
+      const result = exportFilteredDataset({
+        sourceName: activeDataset.sourceName,
+        format,
+        columnScope: exportColumnScope,
+        rows: exportRows,
+        allColumns: activeDataset.columns,
+        visibleColumns,
+      });
+      showToast({
+        tone: "success",
+        title: `Exported ${format.toUpperCase()}`,
+        description: `${result.filename} · ${result.rowCount.toLocaleString()} rows`,
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Could not generate export file in this browser.";
+      setExportError(message);
+      showToast({
+        tone: "error",
+        title: `Export ${format.toUpperCase()} failed`,
+        description: message,
+      });
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   const handleCloseInspector = () => {
@@ -477,6 +575,12 @@ export function ImportDataPage() {
     dropKey(setAstFiltersByDataset);
     dropKey(setSortByDataset);
     dropKey(setSelectedRowByDataset);
+    dropKey(setSearchByDataset);
+    showToast({
+      tone: "info",
+      title: "Table view reset",
+      description: "Restored default columns, sort, search, and filters.",
+    });
   };
 
   const handleTabKeyDown = (
@@ -565,7 +669,11 @@ export function ImportDataPage() {
               Paste data
             </button>
             {activeDataset && (
-              <button type="button" onClick={clearDataset} className={btnGhost}>
+              <button
+                type="button"
+                onClick={() => setConfirmAction("clear-dataset")}
+                className={btnGhost}
+              >
                 <Trash2 size={15} aria-hidden="true" />
                 Clear dataset
               </button>
@@ -577,8 +685,9 @@ export function ImportDataPage() {
       {!activeDataset && (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
           <FileUpload
-            onDatasetParsed={setDataset}
-            onParseError={recordImportError}
+            defaultDelimiter={resolvedDelimiter}
+            onDatasetParsed={handleDatasetImported}
+            onParseError={handleImportFailed}
             onPhaseChange={setImportPhase}
           />
 
@@ -638,26 +747,41 @@ export function ImportDataPage() {
         <>
           <FileUpload
             compact
-            onDatasetParsed={setDataset}
-            onParseError={recordImportError}
+            defaultDelimiter={resolvedDelimiter}
+            onDatasetParsed={handleDatasetImported}
+            onParseError={handleImportFailed}
             onPhaseChange={setImportPhase}
           />
 
           {importPhase === "error" && lastError && (
-            <p className="rounded-lg border border-warning/35 bg-warning/10 px-3.5 py-2.5 text-xs text-warning">
-              Kept previously loaded dataset{" "}
-              <span className="font-mono font-medium">
-                {activeDataset.sourceName}
-              </span>{" "}
-              because the latest import failed.
-            </p>
+            <div
+              role="alert"
+              className="flex items-start justify-between gap-3 rounded-lg border border-warning/35 bg-warning/10 px-3.5 py-2.5 text-xs text-warning"
+            >
+              <p>
+                Kept previously loaded dataset{" "}
+                <span className="font-mono font-medium">
+                  {activeDataset.sourceName}
+                </span>{" "}
+                because the latest import failed ({lastError.code}).
+              </p>
+              <button
+                type="button"
+                onClick={clearImportError}
+                aria-label="Dismiss warning"
+                className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-warning transition-colors hover:bg-warning/15 ${focusRing}`}
+              >
+                <X size={13} aria-hidden="true" />
+              </button>
+            </div>
           )}
 
           <DatasetSummaryCards
             totalRecords={activeDataset.rowCount}
             totalColumns={activeDataset.columns.length}
-            matchingRecords={pipelineRows.length}
+            matchingRecords={exportRows.length}
             evaluatedRecords={activeDataset.rowCount}
+            isFiltered={isFilteredDataset}
           />
 
           <div
@@ -727,7 +851,8 @@ export function ImportDataPage() {
               visibleColumnCount={visibleColumns.length}
               columnScope={exportColumnScope}
               onColumnScopeChange={setExportColumnScope}
-              onExport={handleExport}
+              onExport={(format) => void handleExport(format)}
+              isExporting={isExporting}
               disabled={
                 exportColumnScope === "visible" && visibleColumns.length === 0
               }
@@ -762,6 +887,33 @@ export function ImportDataPage() {
                 ) : undefined
               }
             />
+
+            {exportError && (
+              <div
+                role="alert"
+                className="flex items-start justify-between gap-3 rounded-lg border border-danger/35 bg-danger/10 px-3.5 py-2.5 text-xs text-danger"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertTriangle
+                    size={14}
+                    aria-hidden="true"
+                    className="mt-0.5 shrink-0"
+                  />
+                  <p>
+                    <span className="font-semibold">Export failed:</span>{" "}
+                    {exportError}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setExportError(null)}
+                  aria-label="Dismiss export error"
+                  className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-danger hover:bg-danger/15 ${focusRing}`}
+                >
+                  <X size={13} aria-hidden="true" />
+                </button>
+              </div>
+            )}
 
             {hasActiveQualityFilter && effectiveQualityFilterLabel && (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-accent/30 bg-accent/8 px-3.5 py-2.5">
@@ -836,6 +988,29 @@ export function ImportDataPage() {
                   )}
                 </pre>
               </section>
+            ) : activeDataset.columns.length === 0 ? (
+              <div className={`${panel} p-8 text-center`}>
+                <p className="text-[14px] font-semibold text-primary">
+                  This dataset is empty
+                </p>
+                <p className="mx-auto mt-1.5 max-w-md text-pretty text-[12.5px] text-muted">
+                  No rows or columns were found in{" "}
+                  <span className="font-mono text-primary">
+                    {activeDataset.sourceName}
+                  </span>
+                  . Import another file or paste raw data to inspect records.
+                </p>
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsPasteOpen(true)}
+                    className={btnSecondary}
+                  >
+                    <ClipboardPaste size={14} aria-hidden="true" />
+                    Paste data
+                  </button>
+                </div>
+              </div>
             ) : visibleColumns.length > 0 ? (
               <>
                 <AdvancedFilterPanel
@@ -850,6 +1025,7 @@ export function ImportDataPage() {
                 />
 
                 <TableEngineSwitch
+                  key={`${datasetKey}-${preferences.defaultPageSize}`}
                   engine={tableEngine}
                   onEngineChange={handleEngineChange}
                   columns={
@@ -861,6 +1037,8 @@ export function ImportDataPage() {
                   searchQuery={searchQuery}
                   onSearchQueryChange={setSearchQuery}
                   metadataByColumn={metadataByColumn}
+                  dateFormat={preferences.dateDisplayFormat}
+                  density={preferences.tableDensity}
                   columnVisibility={visibility}
                   onColumnVisibilityChange={handleColumnVisibilityChange}
                   columnFilters={columnFilters}
@@ -869,7 +1047,12 @@ export function ImportDataPage() {
                   onSortChange={handleSortChange}
                   selectedRowId={effectiveSelectedRowId}
                   onSelectRow={handleSelectRow}
-                  pageSize={10}
+                  hasExternalFilters={
+                    hasActiveAstFilters || hasActiveQualityFilter
+                  }
+                  onClearExternalFilters={handleClearAllFilters}
+                  pageSize={preferences.defaultPageSize}
+                  emptyMessage="This dataset has 0 rows. Import a file with records or paste data to inspect rows."
                 />
               </>
             ) : (
@@ -894,7 +1077,7 @@ export function ImportDataPage() {
               onToggleColumn={handleToggleColumn}
               onShowAll={handleShowAll}
               onHideAll={handleHideAll}
-              onResetDefaults={handleResetDefaults}
+              onResetDefaults={() => setConfirmAction("reset-defaults")}
             />
           </div>
 
@@ -907,13 +1090,13 @@ export function ImportDataPage() {
           >
             <NumericStatsTable
               stats={numericStats}
-              filteredRowCount={pipelineRows.length}
+              filteredRowCount={exportRows.length}
               totalRowCount={activeDataset.rowCount}
               isFiltered={isFilteredDataset}
             />
             <CategoricalStatsPanel
               columns={activeDataset.columns}
-              rows={pipelineRows}
+              rows={exportRows}
               totalRowCount={activeDataset.rowCount}
               metadataByColumn={metadataByColumn}
             />
@@ -946,10 +1129,38 @@ export function ImportDataPage() {
 
       <PasteDataDialog
         isOpen={isPasteOpen}
+        defaultDelimiter={resolvedDelimiter}
         onClose={() => setIsPasteOpen(false)}
-        onDatasetParsed={setDataset}
-        onParseError={recordImportError}
+        onDatasetParsed={handleDatasetImported}
+        onParseError={handleImportFailed}
         onPhaseChange={setImportPhase}
+      />
+
+      <ConfirmDialog
+        isOpen={confirmAction !== null}
+        title={
+          confirmAction === "clear-dataset"
+            ? "Clear active dataset?"
+            : "Reset table view to defaults?"
+        }
+        description={
+          confirmAction === "clear-dataset"
+            ? `Removes ${activeDataset?.sourceName ?? "the active dataset"} from the workbench. You can still reopen it from Recent datasets during this session.`
+            : "Clears all active search queries, column/advanced/quality filters, sorting, and column visibility overrides for this dataset."
+        }
+        confirmLabel={
+          confirmAction === "clear-dataset" ? "Clear dataset" : "Reset defaults"
+        }
+        tone={confirmAction === "clear-dataset" ? "danger" : "default"}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={() => {
+          if (confirmAction === "clear-dataset") {
+            clearDataset();
+          } else if (confirmAction === "reset-defaults") {
+            handleResetDefaults();
+          }
+          setConfirmAction(null);
+        }}
       />
     </div>
   );
