@@ -143,7 +143,10 @@ export function DataQualityPanel({
               <div
                 className={`h-full rounded-full ${scoreToneClass}`}
                 style={{
-                  width: `${Math.max(2, Math.min(100, report.score))}%`,
+                  width:
+                    report.score > 0
+                      ? `${Math.max(2, Math.min(100, report.score))}%`
+                      : "0%",
                 }}
               />
             </div>
@@ -176,8 +179,14 @@ export function DataQualityPanel({
               </p>
             </div>
             <p className="font-mono text-[11px] text-muted">
-              <span className="text-primary">{totalAffectedRows}</span>{" "}
-              row-finding hits <span className="text-faint">·</span>{" "}
+              <span
+                title="Sum of affected rows across all findings; a single row can appear in multiple findings"
+                className="cursor-help underline decoration-dotted underline-offset-2"
+              >
+                <span className="text-primary">{totalAffectedRows}</span> total
+                issue hits
+              </span>{" "}
+              <span className="text-faint">·</span>{" "}
               <span className="text-primary">{report.duplicateRowCount}</span>{" "}
               duplicate rows <span className="text-faint">·</span>{" "}
               <span className="text-primary">
@@ -282,47 +291,66 @@ export function DataQualityPanel({
             )}
           </div>
 
-          <ul className="mt-3 divide-y divide-border border-y border-border">
-            {report.duplicateGroups.map((group) => (
-              <li
-                key={group.signature}
-                className="flex flex-wrap items-center justify-between gap-2 py-2"
-              >
-                <span className="text-xs text-muted">
-                  <strong className="font-mono text-primary">
-                    {group.count}
-                  </strong>{" "}
-                  matching rows
-                </span>
-                <span className="flex flex-wrap items-center gap-1">
-                  {onFilterToRows && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onFilterToRows(
-                          group.rowIds,
-                          `Duplicate group (${group.count} rows)`,
-                        )
-                      }
-                      className={`${btnXs} mr-1 hover:border-accent hover:text-accent`}
-                    >
-                      Filter group
-                    </button>
-                  )}
-                  {group.rowIds.map((rowId) => (
-                    <button
-                      key={rowId}
-                      type="button"
-                      onClick={() => onInspectRow(rowId)}
-                      className={`${btnXs} hover:border-accent hover:text-accent`}
-                    >
-                      #{rowId}
-                    </button>
-                  ))}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <div className="scroll-slim mt-3 max-h-72 overflow-y-auto border-y border-border">
+            <ul className="divide-y divide-border">
+              {report.duplicateGroups.slice(0, 25).map((group) => {
+                const visibleRowIds = group.rowIds.slice(0, 10);
+                const hiddenRowIdCount =
+                  group.rowIds.length - visibleRowIds.length;
+                return (
+                  <li
+                    key={group.signature}
+                    className="flex flex-wrap items-center justify-between gap-2 py-2 pr-1"
+                  >
+                    <span className="text-xs text-muted">
+                      <strong className="font-mono text-primary">
+                        {group.count.toLocaleString()}
+                      </strong>{" "}
+                      matching rows
+                    </span>
+                    <span className="flex flex-wrap items-center gap-1">
+                      {onFilterToRows && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onFilterToRows(
+                              group.rowIds,
+                              `Duplicate group (${group.count.toLocaleString()} rows)`,
+                            )
+                          }
+                          className={`${btnXs} mr-1 hover:border-accent hover:text-accent`}
+                        >
+                          Filter group
+                        </button>
+                      )}
+                      {visibleRowIds.map((rowId) => (
+                        <button
+                          key={rowId}
+                          type="button"
+                          onClick={() => onInspectRow(rowId)}
+                          className={`${btnXs} hover:border-accent hover:text-accent`}
+                        >
+                          #{rowId}
+                        </button>
+                      ))}
+                      {hiddenRowIdCount > 0 && (
+                        <span className="px-1 font-mono text-[10.5px] text-faint">
+                          +{hiddenRowIdCount.toLocaleString()} more
+                        </span>
+                      )}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+          {report.duplicateGroups.length > 25 && (
+            <p className="mt-2 font-mono text-[11px] text-muted">
+              Showing first 25 of{" "}
+              {report.duplicateGroups.length.toLocaleString()} duplicate groups.
+              Use “Filter table to duplicates” to view all matching rows.
+            </p>
+          )}
         </div>
       )}
 

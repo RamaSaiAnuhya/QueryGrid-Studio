@@ -151,5 +151,6 @@ describe("serializeRowsToCsv", () => {
     expect(neutralizeCsvFormula("+12.5")).toBe("+12.5");
     expect(neutralizeCsvFormula("-1e5")).toBe("-1e5");
     expect(neutralizeCsvFormula("=1+1")).toBe("'=1+1");
+    expect(neutralizeCsvFormula("\n=1+1")).toBe("'\n=1+1");
   });
 });

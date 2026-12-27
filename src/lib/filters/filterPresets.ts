@@ -107,6 +107,79 @@ export function hydratePresetExpression(
   };
 }
 
+const MAX_FILTER_DEPTH = 16;
+
+function isValidConditionNode(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const node = value as Record<string, unknown>;
+  if (node.kind !== "condition") return false;
+  if (typeof node.id !== "string" || typeof node.columnId !== "string") {
+    return false;
+  }
+  if (typeof node.operator !== "string") return false;
+  if (node.enabled !== undefined && typeof node.enabled !== "boolean") {
+    return false;
+  }
+  if (
+    node.caseSensitive !== undefined &&
+    typeof node.caseSensitive !== "boolean"
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function isValidFilterGroup(value: unknown, depth: number): boolean {
+  if (depth > MAX_FILTER_DEPTH) return false;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const node = value as Record<string, unknown>;
+  if (node.kind !== "group") return false;
+  if (typeof node.id !== "string") return false;
+  if (node.combinator !== "AND" && node.combinator !== "OR") return false;
+  if (node.enabled !== undefined && typeof node.enabled !== "boolean") {
+    return false;
+  }
+  if (!Array.isArray(node.nodes)) return false;
+  return node.nodes.every((child) => isValidFilterNode(child, depth + 1));
+}
+
+function isValidFilterNode(value: unknown, depth: number): boolean {
+  if (depth > MAX_FILTER_DEPTH) return false;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const kind = (value as Record<string, unknown>).kind;
+  if (kind === "condition") return isValidConditionNode(value);
+  if (kind === "group") return isValidFilterGroup(value, depth);
+  return false;
+}
+
+function isValidFilterExpression(value: unknown): value is FilterExpression {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const expr = value as Record<string, unknown>;
+  if (expr.version !== 1) return false;
+  return isValidFilterGroup(expr.root, 0);
+}
+
+function isValidSavedPreset(value: unknown): value is SavedFilterPreset {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const candidate = value as Record<string, unknown>;
+  if (
+    typeof candidate.id !== "string" ||
+    !candidate.id.trim() ||
+    typeof candidate.name !== "string" ||
+    (candidate.combinator !== "AND" && candidate.combinator !== "OR")
+  ) {
+    return false;
+  }
+  if (
+    candidate.columnHints !== undefined &&
+    (!Array.isArray(candidate.columnHints) ||
+      !candidate.columnHints.every((col) => typeof col === "string"))
+  ) {
+    return false;
+  }
+  return isValidFilterExpression(candidate.expression);
+}
+
 export function loadFilterPresets(): SavedFilterPreset[] {
   if (typeof window === "undefined") return [];
   try {
@@ -115,16 +188,7 @@ export function loadFilterPresets(): SavedFilterPreset[] {
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
 
-    return parsed.filter((item): item is SavedFilterPreset => {
-      if (!item || typeof item !== "object") return false;
-      const candidate = item as Partial<SavedFilterPreset>;
-      return (
-        typeof candidate.id === "string" &&
-        typeof candidate.name === "string" &&
-        (candidate.combinator === "AND" || candidate.combinator === "OR") &&
-        Boolean(candidate.expression && candidate.expression.root)
-      );
-    });
+    return parsed.filter(isValidSavedPreset);
   } catch {
     return [];
   }

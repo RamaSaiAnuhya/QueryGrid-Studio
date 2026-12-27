@@ -21,14 +21,15 @@ import FileUpload from "../components/import/FileUpload";
 import PasteDataDialog from "../components/import/PasteDataDialog";
 import SchemaPanel from "../components/schema/SchemaPanel";
 import { AdvancedFilterPanel } from "../lib/filters/AdvancedFilterPanel";
-import {
-  TableEngineSwitch,
-  type TableEngine,
-} from "../lib/table/TableEngineSwitch";
+import { DataTable } from "../lib/table/DataTable";
 import { useDataset } from "../context/useDataset";
 import { useToast } from "../context/useToast";
 import { ConfirmDialog } from "../components/common/ConfirmDialog";
-import { calculateDatasetMetadata } from "../lib/data/columnMetadata";
+import {
+  getCachedDatasetMetadata,
+  getCachedKeyedRows,
+  getCachedQualityReport,
+} from "../lib/data/datasetAnalysisCache";
 import {
   createEmptyExpression,
   type FilterExpression,
@@ -41,7 +42,7 @@ import {
   applyColumnFilters,
   type ColumnFilterRule,
 } from "../lib/table/columnFilters";
-import type { SortState } from "../lib/table/sortRows";
+import { sortKeyedRows, type SortState } from "../lib/table/sortRows";
 import { DatasetSummaryCards } from "../components/stats/DatasetSummaryCards";
 import { NumericStatsTable } from "../components/stats/NumericStatsTable";
 import { calculateDatasetNumericStats } from "../components/stats/numericStats";
@@ -55,10 +56,8 @@ import {
   RowInspectorDrawer,
   type InspectedRowRecord,
 } from "../components/inspector/RowInspectorDrawer";
-import { attachRowIds } from "../lib/table/rowIdentity";
 import { filterRowsByGlobalSearch } from "../lib/table/globalSearch";
 import { DataQualityPanel } from "../lib/quality/DataQualityPanel";
-import { profileDatasetQuality } from "../lib/quality";
 import { ExportControls } from "../lib/export/ExportControls";
 import {
   exportFilteredDataset,
@@ -78,6 +77,14 @@ type PreviewMode = "table" | "json";
 type WorkbenchTab = "data" | "schema" | "stats" | "quality";
 
 const TAB_IDS: WorkbenchTab[] = ["data", "schema", "stats", "quality"];
+const EMPTY_DATASET: ParsedDataset = {
+  sourceName: "",
+  format: "csv",
+  columns: [],
+  rows: [],
+  rowCount: 0,
+  warnings: [],
+};
 
 const IMPORT_STEPS = [
   {
@@ -104,6 +111,7 @@ export function ImportDataPage() {
     lastError,
     qualityOptions,
     preferences,
+    recentDatasets,
     setDataset,
     recordImportError,
     clearImportError,
@@ -121,9 +129,6 @@ export function ImportDataPage() {
   >(null);
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
-  const [engineByDataset, setEngineByDataset] = useState<
-    Record<string, TableEngine>
-  >({});
   const [visibilityByDataset, setVisibilityByDataset] = useState<
     Record<string, Record<string, boolean>>
   >({});
@@ -174,6 +179,29 @@ export function ImportDataPage() {
       ? undefined
       : preferences.defaultDelimiter;
 
+  const pruneDatasetState = useCallback((keepIds: ReadonlySet<string>) => {
+    const pruneRecord = <T,>(record: Record<string, T>): Record<string, T> => {
+      let changed = false;
+      const next: Record<string, T> = {};
+      for (const key of Object.keys(record)) {
+        if (keepIds.has(key)) {
+          next[key] = record[key];
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : record;
+    };
+
+    setVisibilityByDataset(pruneRecord);
+    setFiltersByDataset(pruneRecord);
+    setAstFiltersByDataset(pruneRecord);
+    setSortByDataset(pruneRecord);
+    setSelectedRowByDataset(pruneRecord);
+    setSearchByDataset(pruneRecord);
+    setPageSizeByDataset(pruneRecord);
+  }, []);
+
   // Allow global "/" shortcut to switch to Data tab and focus search input.
   useEffect(() => {
     const handleFocusSearch = () => {
@@ -194,6 +222,11 @@ export function ImportDataPage() {
   }, [activeDataset]);
 
   const handleDatasetImported = (dataset: ParsedDataset) => {
+    // Keep only the 9 most recent existing entries; the newly imported one gets added at the front.
+    const keepIds = new Set(
+      recentDatasets.slice(0, 9).map((entry) => entry.id),
+    );
+    pruneDatasetState(keepIds);
     setDataset(dataset);
     setExportError(null);
     showToast({
@@ -261,10 +294,6 @@ export function ImportDataPage() {
     });
   };
 
-  const tableEngine: TableEngine = activeDataset
-    ? (engineByDataset[datasetKey] ?? "custom")
-    : "custom";
-
   const visibility = useMemo<Record<string, boolean>>(() => {
     if (!activeDataset) return {};
     const saved = visibilityByDataset[datasetKey] ?? {};
@@ -307,17 +336,18 @@ export function ImportDataPage() {
 
   const metadataByColumn = useMemo(() => {
     if (!activeDataset) return {};
-    return calculateDatasetMetadata(activeDataset);
+    return getCachedDatasetMetadata(activeDataset);
   }, [activeDataset]);
 
   const keyedRows = useMemo<KeyedRow[]>(() => {
     if (!activeDataset) return [];
-    return attachRowIds(activeDataset.rows);
+    return getCachedKeyedRows(activeDataset);
   }, [activeDataset]);
 
   const qualityReport = useMemo(
-    () => profileDatasetQuality(keyedRows, qualityOptions),
-    [keyedRows, qualityOptions],
+    () =>
+      getCachedQualityReport(activeDataset ?? EMPTY_DATASET, qualityOptions),
+    [activeDataset, qualityOptions],
   );
 
   const astEvaluation = useMemo(
@@ -357,10 +387,28 @@ export function ImportDataPage() {
   // the same visible columns as the table and is applied after dataset filters.
   const exportKeyedRows = useMemo(
     () =>
-      filterRowsByGlobalSearch(pipelineKeyedRows, searchQuery, visibleColumns, {
-        columns: visibleColumns,
-      }).rows,
-    [pipelineKeyedRows, searchQuery, visibleColumns],
+      sortKeyedRows(
+        filterRowsByGlobalSearch(
+          pipelineKeyedRows,
+          searchQuery,
+          visibleColumns,
+          { columns: visibleColumns },
+        ).rows,
+        sortState,
+        {
+          columnType: sortState
+            ? metadataByColumn[sortState.column]?.inferredType
+            : undefined,
+          nulls: "last",
+        },
+      ),
+    [
+      pipelineKeyedRows,
+      searchQuery,
+      visibleColumns,
+      sortState,
+      metadataByColumn,
+    ],
   );
 
   const exportRows = useMemo(
@@ -486,14 +534,6 @@ export function ImportDataPage() {
     [activeDataset, datasetKey],
   );
 
-  const handleEngineChange = useCallback(
-    (nextEngine: TableEngine) => {
-      if (!activeDataset) return;
-      setEngineByDataset((prev) => ({ ...prev, [datasetKey]: nextEngine }));
-    },
-    [activeDataset, datasetKey],
-  );
-
   const handleColumnFiltersChange = useCallback(
     (nextFilters: Record<string, ColumnFilterRule>) => {
       if (!activeDataset) return;
@@ -554,19 +594,6 @@ export function ImportDataPage() {
     });
   };
 
-  const handleColumnVisibilityChange = (next: Record<string, boolean>) => {
-    if (!activeDataset) return;
-    const hasVisible = activeDataset.columns.some((col) => next[col] !== false);
-    if (!hasVisible) return;
-    updateCurrentVisibility(() => {
-      const normalized: Record<string, boolean> = {};
-      for (const col of activeDataset.columns) {
-        normalized[col] = next[col] !== false;
-      }
-      return normalized;
-    });
-  };
-
   const handleToggleColumn = (column: string) => {
     updateCurrentVisibility((current, cols) => {
       const currentlyVisible = current[column] !== false;
@@ -605,7 +632,6 @@ export function ImportDataPage() {
         return next;
       });
 
-    dropKey(setEngineByDataset);
     dropKey(setVisibilityByDataset);
     dropKey(setFiltersByDataset);
     dropKey(setAstFiltersByDataset);
@@ -925,6 +951,18 @@ export function ImportDataPage() {
               }
             />
 
+            {hasActiveSearch &&
+              exportColumnScope === "all" &&
+              visibleColumns.length < activeDataset.columns.length && (
+                <p className="font-mono text-[11px] text-muted">
+                  Note: active search matches{" "}
+                  <span className="text-primary">{visibleColumns.length}</span>{" "}
+                  visible {visibleColumns.length === 1 ? "column" : "columns"};
+                  all {activeDataset.columns.length} columns will be included in
+                  the exported file for matching rows.
+                </p>
+              )}
+
             {exportError && (
               <div
                 role="alert"
@@ -995,12 +1033,18 @@ export function ImportDataPage() {
                     className="ml-auto transition-transform group-open:rotate-180"
                   />
                 </summary>
-                <ul className="mt-2 list-disc space-y-1 pl-5 opacity-90">
-                  {activeDataset.warnings.map((warning, idx) => (
+                <ul className="scroll-slim mt-2 max-h-48 list-disc space-y-1 overflow-y-auto pl-5 pr-2 opacity-90">
+                  {activeDataset.warnings.slice(0, 100).map((warning, idx) => (
                     <li key={`${activeDataset.sourceName}-${idx}-${warning}`}>
                       {warning}
                     </li>
                   ))}
+                  {activeDataset.warnings.length > 100 && (
+                    <li className="font-mono text-[11px] opacity-80">
+                      +{(activeDataset.warnings.length - 100).toLocaleString()}{" "}
+                      more warnings truncated.
+                    </li>
+                  )}
                 </ul>
               </details>
             )}
@@ -1056,28 +1100,21 @@ export function ImportDataPage() {
                   expression={filterExpression}
                   onExpressionChange={handleExpressionChange}
                   legacyColumnFilters={columnFilters}
+                  hasExternalFilters={hasActiveQualityFilter}
                   matchedCount={pipelineRows.length}
                   totalCount={activeDataset.rowCount}
                   onClearAll={handleClearAllFilters}
                 />
 
-                <TableEngineSwitch
+                <DataTable
                   key={datasetKey}
-                  engine={tableEngine}
-                  onEngineChange={handleEngineChange}
-                  columns={
-                    tableEngine === "custom"
-                      ? visibleColumns
-                      : activeDataset.columns
-                  }
+                  columns={visibleColumns}
                   rows={pipelineRows}
                   searchQuery={searchQuery}
                   onSearchQueryChange={setSearchQuery}
                   metadataByColumn={metadataByColumn}
                   dateFormat={preferences.dateDisplayFormat}
                   density={preferences.tableDensity}
-                  columnVisibility={visibility}
-                  onColumnVisibilityChange={handleColumnVisibilityChange}
                   columnFilters={columnFilters}
                   onColumnFiltersChange={handleColumnFiltersChange}
                   sortState={sortState}

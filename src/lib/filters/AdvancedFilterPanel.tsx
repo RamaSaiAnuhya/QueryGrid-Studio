@@ -36,6 +36,7 @@ export interface AdvancedFilterPanelProps {
   expression: FilterExpression;
   onExpressionChange: (next: FilterExpression) => void;
   legacyColumnFilters?: Record<string, ColumnFilterRule>;
+  hasExternalFilters?: boolean;
   matchedCount: number;
   totalCount: number;
   onClearAll: () => void;
@@ -260,6 +261,7 @@ export function AdvancedFilterPanel({
   expression,
   onExpressionChange,
   legacyColumnFilters,
+  hasExternalFilters = false,
   matchedCount,
   totalCount,
   onClearAll,
@@ -364,8 +366,11 @@ export function AdvancedFilterPanel({
     setIsOpen(true);
   };
 
-  const hasLegacyFilters =
-    legacyColumnFilters && Object.keys(legacyColumnFilters).length > 0;
+  const hasLegacyFilters = Boolean(
+    legacyColumnFilters && Object.keys(legacyColumnFilters).length > 0,
+  );
+  const canResetFilters =
+    expression.root.nodes.length > 0 || hasLegacyFilters || hasExternalFilters;
 
   return (
     <section className="overflow-hidden rounded-xl border border-border bg-surface">
@@ -412,11 +417,12 @@ export function AdvancedFilterPanel({
           )}
           <button
             type="button"
+            disabled={!canResetFilters}
             onClick={() => {
               onClearAll();
               onExpressionChange(createEmptyExpression("AND"));
             }}
-            className={`${btnSm} border-transparent bg-transparent text-muted hover:border-border`}
+            className={`${btnSm} border-transparent bg-transparent text-muted hover:border-border disabled:cursor-not-allowed disabled:opacity-45`}
           >
             Reset filters
           </button>

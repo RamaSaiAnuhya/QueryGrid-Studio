@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Link, NavLink } from "react-router-dom";
 import {
   ArrowUpRight,
@@ -8,6 +8,7 @@ import {
   History,
   Info,
   LayoutGrid,
+  Monitor,
   Moon,
   Settings2,
   Sun,
@@ -91,19 +92,68 @@ function NavSection({
 }
 
 export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
-  const { activeDataset, isDark, toggleTheme } = useDataset();
+  const { activeDataset, preferences, isDark, setThemeMode } = useDataset();
+  const sidebarRef = useRef<HTMLElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!isOpen || !onClose) return;
 
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+
+    const focusTimer = window.requestAnimationFrame(() => {
+      closeButtonRef.current?.focus();
+    });
+
     const handleKeyDown = (event: KeyboardEvent) => {
+      // Do not close the mobile drawer behind an active modal dialog.
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) {
+        return;
+      }
+
       if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
         onClose();
+        return;
+      }
+
+      if (event.key !== "Tab" || !sidebarRef.current) return;
+      const focusables = Array.from(
+        sidebarRef.current.querySelectorAll<HTMLElement>(
+          "a[href],button:not([disabled]),[tabindex]:not([tabindex='-1'])",
+        ),
+      ).filter((el) => el.offsetParent !== null);
+      if (focusables.length === 0) return;
+
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey) {
+        if (active === first || !sidebarRef.current.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !sidebarRef.current.contains(active)) {
+        event.preventDefault();
+        first.focus();
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    return () => {
+      window.cancelAnimationFrame(focusTimer);
+      window.removeEventListener("keydown", handleKeyDown);
+      const target = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (target && target.isConnected) {
+        window.requestAnimationFrame(() => target.focus());
+      }
+    };
   }, [isOpen, onClose]);
 
   return (
@@ -119,6 +169,7 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
       />
 
       <aside
+        ref={sidebarRef}
         id="app-sidebar"
         aria-label="Workspace navigation"
         className={`fixed inset-y-0 left-0 z-50 flex w-66 shrink-0 flex-col border-r border-border bg-surface text-primary transition-transform duration-300 ease-out lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 ${
@@ -143,6 +194,7 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
           </Link>
 
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={onClose}
             aria-label="Close navigation"
@@ -223,32 +275,37 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
               aria-label="Color theme"
               className="inline-flex rounded-md border border-border bg-surface p-0.5"
             >
-              <button
-                type="button"
-                onClick={() => isDark && toggleTheme()}
-                aria-pressed={!isDark}
-                className={`inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] font-medium transition-colors ${focusRing} ${
-                  !isDark
-                    ? "bg-primary text-background"
-                    : "text-muted hover:text-primary"
-                }`}
-              >
-                <Sun size={12} aria-hidden="true" />
-                Light
-              </button>
-              <button
-                type="button"
-                onClick={() => !isDark && toggleTheme()}
-                aria-pressed={isDark}
-                className={`inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] font-medium transition-colors ${focusRing} ${
-                  isDark
-                    ? "bg-primary text-background"
-                    : "text-muted hover:text-primary"
-                }`}
-              >
-                <Moon size={12} aria-hidden="true" />
-                Dark
-              </button>
+              {(
+                [
+                  { mode: "light", label: "Light", icon: Sun },
+                  { mode: "dark", label: "Dark", icon: Moon },
+                  {
+                    mode: "system",
+                    label: `System (${isDark ? "dark" : "light"})`,
+                    icon: Monitor,
+                  },
+                ] as const
+              ).map(({ mode, label, icon: Icon }) => {
+                const active = preferences.themeMode === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => setThemeMode(mode)}
+                    aria-pressed={active}
+                    aria-label={`Use ${label} theme`}
+                    title={label}
+                    className={`inline-flex h-6 items-center gap-1 rounded px-1.5 text-[10.5px] font-medium transition-colors ${focusRing} ${
+                      active
+                        ? "bg-primary text-background"
+                        : "text-muted hover:text-primary"
+                    }`}
+                  >
+                    <Icon size={12} aria-hidden="true" />
+                    {mode === "system" ? "Auto" : label}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

@@ -25,27 +25,44 @@ export function ColumnFilterPopover({
   onClose,
 }: ColumnFilterPopoverProps) {
   const popoverRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
 
   useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    const focusTimer = window.requestAnimationFrame(() => {
+      const firstControl = popoverRef.current?.querySelector<HTMLElement>(
+        "input:not([disabled]), select:not([disabled]), button:not([disabled])",
+      );
+      firstControl?.focus();
+    });
+
     const handleMouseDown = (event: MouseEvent) => {
       if (
         popoverRef.current &&
         !popoverRef.current.contains(event.target as Node)
       ) {
-        onClose();
+        onCloseRef.current();
       }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        onCloseRef.current();
+      }
     };
 
     document.addEventListener("mousedown", handleMouseDown);
-    document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown, true);
     return () => {
+      window.cancelAnimationFrame(focusTimer);
       document.removeEventListener("mousedown", handleMouseDown);
-      document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keydown", handleKeyDown, true);
     };
-  }, [onClose]);
+  }, []);
 
   const operators = getOperatorsForType(columnType);
   const currentOperator: FilterOperator =
@@ -138,7 +155,14 @@ export function ColumnFilterPopover({
 
         {operatorMeta.inputs >= 1 && (
           <input
-            type={columnType === "date" ? "date" : "text"}
+            type={
+              columnType === "date"
+                ? "date"
+                : columnType === "number"
+                  ? "number"
+                  : "text"
+            }
+            step={columnType === "number" ? "any" : undefined}
             value={primaryValue}
             onChange={(e) => handlePrimaryChange(e.target.value)}
             placeholder={operatorMeta.placeholder}
@@ -149,7 +173,14 @@ export function ColumnFilterPopover({
 
         {operatorMeta.inputs >= 2 && (
           <input
-            type={columnType === "date" ? "date" : "text"}
+            type={
+              columnType === "date"
+                ? "date"
+                : columnType === "number"
+                  ? "number"
+                  : "text"
+            }
+            step={columnType === "number" ? "any" : undefined}
             value={secondaryValue}
             onChange={(e) => handleSecondaryChange(e.target.value)}
             placeholder={operatorMeta.secondaryPlaceholder}

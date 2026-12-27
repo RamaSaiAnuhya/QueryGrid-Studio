@@ -24,20 +24,29 @@ function primitiveToSearchText(value: CellValue | undefined): string | null {
   return null;
 }
 
+export function rowMatchesGlobalSearch(
+  row: DatasetRow,
+  columns: readonly string[],
+  normalizedQuery: string,
+): boolean {
+  if (!normalizedQuery || columns.length === 0) return true;
+  for (let i = 0; i < columns.length; i++) {
+    const col = columns[i];
+    if (!Object.prototype.hasOwnProperty.call(row, col)) continue;
+    const text = primitiveToSearchText(row[col]);
+    if (text !== null && text.includes(normalizedQuery)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function rowMatchesQuery(
   row: DatasetRow,
   columns: readonly string[],
   query: string,
 ): boolean {
-  for (let i = 0; i < columns.length; i++) {
-    const col = columns[i];
-    if (!Object.prototype.hasOwnProperty.call(row, col)) continue;
-    const text = primitiveToSearchText(row[col]);
-    if (text !== null && text.includes(query)) {
-      return true;
-    }
-  }
-  return false;
+  return rowMatchesGlobalSearch(row, columns, query);
 }
 
 /**

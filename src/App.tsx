@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { useEffect, useRef, useState } from "react";
 import {
   BrowserRouter,
@@ -9,13 +10,8 @@ import {
 } from "react-router-dom";
 import { btnPrimary, panel } from "./components/ui/styles";
 import { Header } from "./components/layout/AppHeader";
-import { HelpPage } from "./pages/HelpPage";
-import { AboutPage } from "./pages/AboutPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ImportDataPage } from "./pages/ImportDataPage";
-import { SampleDatasetsPage } from "./pages/SampleDatasetsPage";
-import { RecentDatasetsPage } from "./pages/RecentDatasetsPage";
-import { SettingsPage } from "./pages/SettingsPage";
 import Sidebar from "./components/layout/Sidebar";
 import { ShortcutsHelpDialog } from "./components/common/ShortcutsHelpDialog";
 import { DatasetProvider } from "./context/DatasetContext";
@@ -26,6 +22,13 @@ import {
   isShortcutsHelpShortcut,
 } from "./lib/shortcuts/shortcuts";
 import type { ParsedDataset } from "./lib/parsers/types";
+
+// Secondary pages load on demand to keep the first bundle small.
+const HelpPage = lazy(() => import("./pages/HelpPage"));
+const AboutPage = lazy(() => import("./pages/AboutPage"));
+const SampleDatasetsPage = lazy(() => import("./pages/SampleDatasetsPage"));
+const RecentDatasetsPage = lazy(() => import("./pages/RecentDatasetsPage"));
+const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 
 const PAGE_TITLES: Record<string, string> = {
   "/": "Dashboard",
@@ -176,32 +179,34 @@ function Layout() {
         <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
           <div className="mx-auto w-full max-w-360">
             <div key={pathname} className="page-enter">
-              <Routes>
-                <Route
-                  path="/"
-                  element={
-                    <DashboardPage
-                      onLoadSample={handleLoadSample}
-                      onParseError={handleParseError}
-                    />
-                  }
-                />
-                <Route path="/import" element={<ImportDataPage />} />
-                <Route
-                  path="/sample-datasets"
-                  element={
-                    <SampleDatasetsPage
-                      onLoadSample={handleLoadSample}
-                      onParseError={handleParseError}
-                    />
-                  }
-                />
-                <Route path="/recent" element={<RecentDatasetsPage />} />
-                <Route path="/settings" element={<SettingsPage />} />
-                <Route path="/help" element={<HelpPage />} />
-                <Route path="/about" element={<AboutPage />} />
-                <Route path="*" element={<NotFoundPage />} />
-              </Routes>
+              <Suspense fallback={null}>
+                <Routes>
+                  <Route
+                    path="/"
+                    element={
+                      <DashboardPage
+                        onLoadSample={handleLoadSample}
+                        onParseError={handleParseError}
+                      />
+                    }
+                  />
+                  <Route path="/import" element={<ImportDataPage />} />
+                  <Route
+                    path="/sample-datasets"
+                    element={
+                      <SampleDatasetsPage
+                        onLoadSample={handleLoadSample}
+                        onParseError={handleParseError}
+                      />
+                    }
+                  />
+                  <Route path="/recent" element={<RecentDatasetsPage />} />
+                  <Route path="/settings" element={<SettingsPage />} />
+                  <Route path="/help" element={<HelpPage />} />
+                  <Route path="/about" element={<AboutPage />} />
+                  <Route path="*" element={<NotFoundPage />} />
+                </Routes>
+              </Suspense>
             </div>
           </div>
         </main>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowDown, ArrowUp, ChevronsUpDown, ListFilter } from "lucide-react";
 import type { ColumnMetadata } from "../../lib/data/columnMetadata";
@@ -75,17 +75,29 @@ export function TableHeader({
   showRowNumbers = false,
 }: TableHeaderProps) {
   const [openFilter, setOpenFilter] = useState<OpenFilterState | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+
+  const handleCloseFilter = useCallback((restoreFocus = false) => {
+    setOpenFilter(null);
+    if (restoreFocus) {
+      const target = triggerRef.current;
+      triggerRef.current = null;
+      if (target && target.isConnected) {
+        window.requestAnimationFrame(() => target.focus());
+      }
+    }
+  }, []);
 
   useEffect(() => {
     if (!openFilter) return;
-    const close = () => setOpenFilter(null);
+    const close = () => handleCloseFilter(false);
     window.addEventListener("resize", close);
     window.addEventListener("scroll", close, true);
     return () => {
       window.removeEventListener("resize", close);
       window.removeEventListener("scroll", close, true);
     };
-  }, [openFilter]);
+  }, [openFilter, handleCloseFilter]);
 
   return (
     <thead className="sticky top-0 z-10 bg-raised shadow-[0_1px_0_0_var(--color-border)]">
@@ -170,9 +182,10 @@ export function TableHeader({
                     onClick={(e) => {
                       e.stopPropagation();
                       if (isOpen) {
-                        setOpenFilter(null);
+                        handleCloseFilter(true);
                         return;
                       }
+                      triggerRef.current = e.currentTarget;
                       setOpenFilter({
                         column: col,
                         ...getPopoverPosition(e.currentTarget),
@@ -218,7 +231,7 @@ export function TableHeader({
               onChange={(nextRule) =>
                 onFilterChange(openFilter.column, nextRule)
               }
-              onClose={() => setOpenFilter(null)}
+              onClose={() => handleCloseFilter(true)}
             />
           </div>,
           document.body,

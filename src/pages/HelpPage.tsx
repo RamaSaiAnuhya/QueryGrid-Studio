@@ -30,7 +30,7 @@ const FAQS = [
   {
     question: "Where is my data processed?",
     answer:
-      "Entirely in your browser. Imported files, filter presets and theme preference never leave this device; theme and filter presets are stored in localStorage.",
+      "Entirely in your browser. Imported files and recent dataset history stay in memory for this tab and never leave this device. Workspace preferences (including theme) and filter presets are saved in localStorage.",
   },
   {
     question: "How do advanced filters combine?",
@@ -50,7 +50,7 @@ const FAQS = [
   {
     question: "Can I hide columns without deleting them?",
     answer:
-      "Yes. Toggle any column in the Schema tab or from the workbench header. At least one column always stays visible; filters, statistics and exports keep using the full dataset.",
+      "Yes. Toggle any column in the Schema tab. At least one column always stays visible; global search scans visible columns, while column/advanced filters, statistics, and exports keep using the full dataset schema.",
   },
 ];
 

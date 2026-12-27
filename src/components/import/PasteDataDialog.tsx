@@ -6,8 +6,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { parseCsv } from "../../lib/parsers/csvParser";
-import { parseJson } from "../../lib/parsers/jsonParser";
+import { parseWithWorker } from "../../lib/parsers/parseWorkerClient";
 import type {
   ImportPhase,
   ParseError,
@@ -77,9 +76,10 @@ export function PasteDataDialog({
   const [rawText, setRawText] = useState("");
   const [phase, setPhase] = useState<ImportPhase>("idle");
   const [error, setError] = useState<ParseError | null>(null);
-  const [lastDataset, setLastDataset] = useState<ParsedDataset | null>(null);
 
   const inFlightRef = useRef(false);
+  const runIdRef = useRef(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const isMountedRef = useRef(true);
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -95,6 +95,10 @@ export function PasteDataDialog({
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      runIdRef.current += 1;
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+      inFlightRef.current = false;
     };
   }, []);
 
@@ -102,6 +106,14 @@ export function PasteDataDialog({
     if (!isMountedRef.current) return;
     setPhase(next);
     onPhaseChange?.(next);
+  };
+
+  const cancelInFlight = () => {
+    runIdRef.current += 1;
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    inFlightRef.current = false;
+    transitionPhase("idle");
   };
 
   useEffect(() => {
@@ -116,9 +128,18 @@ export function PasteDataDialog({
     document.body.style.overflow = "hidden";
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !inFlightRef.current) {
+      if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
+        if (inFlightRef.current) {
+          runIdRef.current += 1;
+          abortControllerRef.current?.abort();
+          abortControllerRef.current = null;
+          inFlightRef.current = false;
+          setPhase("idle");
+          onPhaseChange?.("idle");
+          return;
+        }
         onCloseRef.current();
         return;
       }
@@ -162,12 +183,15 @@ export function PasteDataDialog({
         window.requestAnimationFrame(() => target.focus());
       }
     };
-  }, [isOpen]);
+  }, [isOpen, onPhaseChange]);
 
   if (!isOpen) return null;
 
   const handleClose = () => {
-    if (isParsing || inFlightRef.current) return;
+    if (isParsing || inFlightRef.current) {
+      cancelInFlight();
+      return;
+    }
     transitionPhase("idle");
     setError(null);
     onClose();
@@ -191,13 +215,21 @@ export function PasteDataDialog({
     if (isParsing) return;
     setRawText("");
     setError(null);
-    setLastDataset(null);
     transitionPhase("idle");
   };
 
   const handleParse = async () => {
     if (isParsing || inFlightRef.current) return;
+    const runId = runIdRef.current + 1;
+    runIdRef.current = runId;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     inFlightRef.current = true;
+
+    const isStale = () =>
+      runIdRef.current !== runId ||
+      controller.signal.aborted ||
+      !isMountedRef.current;
 
     if (isMountedRef.current) {
       setError(null);
@@ -205,34 +237,44 @@ export function PasteDataDialog({
     transitionPhase("parsing");
     await nextFrame();
 
-    if (!isMountedRef.current) {
-      inFlightRef.current = false;
+    if (isStale()) {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+        inFlightRef.current = false;
+      }
       return;
     }
 
     const effectiveName = `${sourceName}.${format}`;
-    const result =
-      format === "json"
-        ? parseJson(rawText, { sourceName: effectiveName })
-        : parseCsv(rawText, {
-            sourceName: effectiveName,
-            format: "csv",
-            delimiter: defaultDelimiter,
-          });
+    const outcome = await parseWithWorker(
+      {
+        format,
+        text: rawText,
+        sourceName: effectiveName,
+        delimiter: defaultDelimiter,
+        byteLength: new Blob([rawText]).size,
+      },
+      { signal: controller.signal },
+    );
 
-    if (!result.success) {
+    if (abortControllerRef.current === controller) {
+      abortControllerRef.current = null;
       inFlightRef.current = false;
-      if (!isMountedRef.current) return;
+    }
+
+    if (outcome.cancelled || isStale()) {
+      return;
+    }
+
+    const { result } = outcome;
+    if (!result.success) {
       setError(result.error);
       transitionPhase("error");
       onParseError?.(result.error);
       return;
     }
 
-    inFlightRef.current = false;
-    if (!isMountedRef.current) return;
     setError(null);
-    setLastDataset(result.data);
     transitionPhase("success");
 
     onDatasetParsed(result.data);
@@ -390,7 +432,7 @@ export function PasteDataDialog({
           <button
             type="button"
             onClick={handleClear}
-            disabled={isParsing || (!rawText && !error && !lastDataset)}
+            disabled={isParsing || (!rawText && !error)}
             className={btnGhost}
           >
             Clear
@@ -408,11 +450,10 @@ export function PasteDataDialog({
             </span>
             <button
               type="button"
-              disabled={isParsing}
               onClick={handleClose}
               className={btnSecondary}
             >
-              Cancel
+              {isParsing ? "Cancel parse" : "Cancel"}
             </button>
             <button
               type="button"

@@ -1,3 +1,4 @@
+import { isStrictIsoDateString } from "../data/inferType";
 import type { DatasetRow } from "../parsers/types";
 import { detectDuplicateRows } from "./duplicates";
 import type {
@@ -26,6 +27,7 @@ function inferValueType(value: unknown): string {
   if (value === undefined) return "undefined";
   if (Array.isArray(value)) return "array";
   if (value instanceof Date) return "date";
+  if (typeof value === "string" && isStrictIsoDateString(value)) return "date";
   return typeof value;
 }
 
@@ -200,10 +202,7 @@ export function profileDatasetQuality(
         }
       }
 
-      const inferred: string =
-        firstType === null || firstType !== "string" || trimmedString === null
-          ? inferValueType(val)
-          : "string";
+      const inferred = inferValueType(val);
       if (firstType === null) {
         firstType = inferred;
         typeSet.add(inferred);
@@ -415,12 +414,15 @@ export function profileDatasetQuality(
 
   // Deterministic 0–100 health score
   let penalty = 0;
+  // Scale each penalty by the share of rows the finding affects.
+  const weight = (f: QualityFinding) =>
+    0.25 + 0.75 * Math.min(1, f.affectedRowCount / Math.max(1, rowCount));
   for (const finding of findings) {
-    if (finding.severity === "error") penalty += 15;
-    else if (finding.severity === "warning") penalty += 6;
-    else penalty += 2;
+    if (finding.severity === "error") penalty += 15 * weight(finding);
+    else if (finding.severity === "warning") penalty += 6 * weight(finding);
+    else penalty += 2 * weight(finding);
   }
-  const score = Math.max(0, 100 - penalty);
+  const score = Math.max(0, Math.round(100 - penalty));
 
   return {
     rowCount,

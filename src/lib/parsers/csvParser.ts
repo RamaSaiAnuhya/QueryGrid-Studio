@@ -90,14 +90,16 @@ function coerceCellValue(value: string, inferTypes: boolean): CellValue {
   const lower = trimmed.toLowerCase();
   if (lower === "true") return true;
   if (lower === "false") return false;
-  if (lower === "null" || lower === "na" || lower === "n/a") return null;
+  if (lower === "null") return null;
 
   if (
     !hasLeadingZeroIdentifier(trimmed) &&
     /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(trimmed)
   ) {
     const num = Number(trimmed);
-    if (Number.isFinite(num)) {
+    // Keep text when a number would lose digits or rewrite an exponent-style code.
+    const digits = trimmed.replace(/\D/g, "").replace(/^0+/, "").length;
+    if (Number.isFinite(num) && digits <= 15 && !/e/i.test(trimmed)) {
       return num;
     }
   }
@@ -206,6 +208,14 @@ export function parseCsv(
 
   const rows: DatasetRow[] = [];
   let overflowCounter = 0;
+  let extraFieldRowCount = 0;
+  const extraFieldSampleLines: number[] = [];
+  let totalAddedExtraColumns = 0;
+  let shortRowCount = 0;
+  const shortRowSampleLines: number[] = [];
+  let firstShortDiff = 0;
+
+  const MAX_WARNING_SAMPLES = 5;
 
   dataRows.forEach((cells, rowIdx) => {
     const sourceLine = hasHeader ? rowIdx + 2 : rowIdx + 1;
@@ -232,13 +242,19 @@ export function parseCsv(
         }
       }
 
-      warnings.push(
-        `Row ${sourceLine} had ${extraCount} extra field(s); preserved under ${addedColumns.join(", ")}.`,
-      );
+      extraFieldRowCount += 1;
+      totalAddedExtraColumns += addedColumns.length;
+      if (extraFieldSampleLines.length < MAX_WARNING_SAMPLES) {
+        extraFieldSampleLines.push(sourceLine);
+      }
     } else if (cells.length < columns.length) {
-      warnings.push(
-        `Row ${sourceLine} has ${columns.length - cells.length} fewer field(s) than columns; missing values set to null.`,
-      );
+      if (shortRowCount === 0) {
+        firstShortDiff = columns.length - cells.length;
+      }
+      shortRowCount += 1;
+      if (shortRowSampleLines.length < MAX_WARNING_SAMPLES) {
+        shortRowSampleLines.push(sourceLine);
+      }
     }
 
     const record: DatasetRow = {};
@@ -249,6 +265,32 @@ export function parseCsv(
     }
     rows.push(record);
   });
+
+  if (extraFieldRowCount > 0) {
+    const sampleText = extraFieldSampleLines.join(", ");
+    const moreText =
+      extraFieldRowCount > extraFieldSampleLines.length
+        ? `, +${(extraFieldRowCount - extraFieldSampleLines.length).toLocaleString()} more`
+        : "";
+    warnings.push(
+      extraFieldRowCount === 1
+        ? `Row ${sampleText} had ${totalAddedExtraColumns} extra field(s); preserved under extra_* column(s).`
+        : `${extraFieldRowCount.toLocaleString()} rows had extra fields (lines ${sampleText}${moreText}); preserved under ${totalAddedExtraColumns} extra_* column(s).`,
+    );
+  }
+
+  if (shortRowCount > 0) {
+    const sampleText = shortRowSampleLines.join(", ");
+    const moreText =
+      shortRowCount > shortRowSampleLines.length
+        ? `, +${(shortRowCount - shortRowSampleLines.length).toLocaleString()} more`
+        : "";
+    warnings.push(
+      shortRowCount === 1
+        ? `Row ${sampleText} has ${firstShortDiff} fewer field(s) than columns; missing values set to null.`
+        : `${shortRowCount.toLocaleString()} rows had fewer fields than columns (lines ${sampleText}${moreText}); missing values set to null.`,
+    );
+  }
 
   return {
     success: true,

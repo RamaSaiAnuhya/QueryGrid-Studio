@@ -24,9 +24,10 @@ import type {
   ParsedDataset,
 } from "../lib/parsers/types";
 import type { InferredColumnType } from "../lib/data/inferType";
-import { calculateDatasetMetadata } from "../lib/data/columnMetadata";
-import { profileDatasetQuality } from "../lib/quality";
-import { attachRowIds } from "../lib/table/rowIdentity";
+import {
+  getCachedDatasetMetadata,
+  getCachedQualityReport,
+} from "../lib/data/datasetAnalysisCache";
 import {
   getDensityCellPadding,
   type DateDisplayFormat,
@@ -383,12 +384,12 @@ function LoadedWorkbench({
       : preferences.defaultDelimiter;
 
   const metadataByColumn = useMemo(
-    () => calculateDatasetMetadata(dataset),
+    () => getCachedDatasetMetadata(dataset),
     [dataset],
   );
 
   const qualityReport = useMemo(
-    () => profileDatasetQuality(attachRowIds(dataset.rows), qualityOptions),
+    () => getCachedQualityReport(dataset, qualityOptions),
     [dataset, qualityOptions],
   );
 

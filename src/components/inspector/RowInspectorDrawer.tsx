@@ -149,7 +149,21 @@ export function RowInspectorDrawer({
 
   const handleCopyFullRow = async () => {
     if (!activeRecord) return;
-    const formatted = JSON.stringify(activeRecord.row, null, 2);
+    let formatted: string;
+    try {
+      formatted = JSON.stringify(activeRecord.row, null, 2);
+    } catch (err) {
+      showFeedback({
+        targetKey: `row:${activeRecord.rowId}`,
+        kind: "row",
+        status: "error",
+        message:
+          err instanceof Error
+            ? `Could not serialize row JSON: ${err.message}`
+            : "Could not serialize row JSON",
+      });
+      return;
+    }
     const result = await copyTextToClipboard(formatted);
     showFeedback({
       targetKey: `row:${activeRecord.rowId}`,
@@ -160,10 +174,6 @@ export function RowInspectorDrawer({
         : (result.error ?? "Failed to copy row JSON"),
     });
   };
-
-  if (!isOpen || !activeRecord) {
-    return null;
-  }
 
   const rowFeedbackActive =
     copyFeedback?.kind === "row" &&

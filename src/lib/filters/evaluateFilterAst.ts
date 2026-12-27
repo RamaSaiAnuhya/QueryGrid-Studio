@@ -1,3 +1,4 @@
+import { isStrictIsoDateString } from "../data/inferType";
 import type { ColumnMetadata } from "../data/columnMetadata";
 import type { InferredColumnType } from "../data/inferType";
 import type { CellValue, DatasetRow } from "../parsers/types";
@@ -66,6 +67,7 @@ function toEpochMs(value: unknown): number | null {
   if (typeof value === "string") {
     const trimmed = value.trim();
     if (!trimmed) return null;
+    if (!isStrictIsoDateString(trimmed)) return null;
     const ms = Date.parse(trimmed);
     return Number.isNaN(ms) ? null : ms;
   }
@@ -210,6 +212,19 @@ export function evaluateCondition(
       const rightDay = toUtcCalendarDayKey(target);
       if (leftDay === null || rightDay === null) return false;
       return leftDay === rightDay;
+    }
+
+    // Date-only bounds compare whole days, so the end day is included.
+    const bounds =
+      operator === "date_between" ? [target, targetSecondary] : [target];
+    if (bounds.every((b) => /^\d{4}-\d{2}-\d{2}$/.test(String(b).trim()))) {
+      const day = toUtcCalendarDayKey(rawValue);
+      const [a, b] = bounds.map((v) => toUtcCalendarDayKey(v));
+      if (day === null || a === null || b === null) return false;
+      if (operator === "before") return day < a;
+      if (operator === "after") return day > a;
+      const [min, max] = [a, b as string].sort();
+      return day >= min && day <= max;
     }
 
     const leftMs = toEpochMs(rawValue);

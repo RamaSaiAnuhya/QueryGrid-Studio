@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { filterRowsByGlobalSearch, getSearchDebounceMs } from "./globalSearch";
+import {
+  filterRowsByGlobalSearch,
+  getSearchDebounceMs,
+  rowMatchesGlobalSearch,
+} from "./globalSearch";
 import type { KeyedRow } from "./rowIdentity";
 
 const SAMPLE_ROWS: KeyedRow[] = [
@@ -97,5 +101,20 @@ describe("globalSearch", () => {
     assert.equal(getSearchDebounceMs(24_999), 200);
     assert.equal(getSearchDebounceMs(25_000), 300);
     assert.equal(getSearchDebounceMs(50_000), 300);
+  });
+
+  it("matches single rows directly via rowMatchesGlobalSearch", () => {
+    assert.equal(
+      rowMatchesGlobalSearch(SAMPLE_ROWS[0]!.row, ["name", "age"], "lovelace"),
+      true,
+    );
+    assert.equal(
+      rowMatchesGlobalSearch(SAMPLE_ROWS[0]!.row, ["age"], "lovelace"),
+      false,
+    );
+    assert.equal(
+      rowMatchesGlobalSearch(SAMPLE_ROWS[0]!.row, ["name"], ""),
+      true,
+    );
   });
 });

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { FlaskConical, History, Trash2, Upload } from "lucide-react";
 import { PageHeader } from "../components/common/PageHeader";
@@ -12,10 +12,10 @@ import {
   panel,
 } from "../components/ui/styles";
 
-function formatOpenedAt(iso: string): string {
+function formatOpenedAt(iso: string, nowMs: number): string {
   const timestamp = Date.parse(iso);
   if (Number.isNaN(timestamp)) return "Just now";
-  const diffSec = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
+  const diffSec = Math.max(0, Math.floor((nowMs - timestamp) / 1000));
   if (diffSec < 60) return "Just now";
   const diffMin = Math.floor(diffSec / 60);
   if (diffMin < 60) return `${diffMin}m ago`;
@@ -34,6 +34,13 @@ export function RecentDatasetsPage() {
   } = useDataset();
   const { showToast } = useToast();
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (recentDatasets.length === 0) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [recentDatasets.length]);
 
   const handleOpen = (entryId: string) => {
     const entry = recentDatasets.find((item) => item.id === entryId);
@@ -143,7 +150,7 @@ export function RecentDatasetsPage() {
                     <p className="mt-0.5 font-mono text-[11px] text-muted sm:hidden">
                       {dataset.rowCount.toLocaleString()} rows ·{" "}
                       {dataset.columns.length} cols ·{" "}
-                      {formatOpenedAt(entry.openedAt)}
+                      {formatOpenedAt(entry.openedAt, nowMs)}
                     </p>
                   </div>
 
@@ -154,7 +161,7 @@ export function RecentDatasetsPage() {
                     {dataset.columns.length}
                   </span>
                   <span className="hidden text-right font-mono text-[11.5px] text-muted sm:block">
-                    {formatOpenedAt(entry.openedAt)}
+                    {formatOpenedAt(entry.openedAt, nowMs)}
                   </span>
 
                   <button

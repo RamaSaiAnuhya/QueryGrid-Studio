@@ -122,6 +122,14 @@ export function cycleSortState(
   return null;
 }
 
+function safeSerializeSortObject(value: object): string {
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return "[Unserializable Object]";
+  }
+}
+
 /**
  * Returns a new, stably sorted copy of `keyedRows` without mutating inputs.
  */
@@ -137,26 +145,29 @@ export function sortKeyedRows(
   const multiplier = direction === "asc" ? 1 : -1;
   const nullWeight = nulls === "last" ? 1 : -1;
 
-  const comparator = (a: KeyedRow, b: KeyedRow): number => {
-    const valA = Object.prototype.hasOwnProperty.call(a.row, column)
-      ? a.row[column]
+  // Precompute normalized values once so object columns never re-stringify inside the comparator.
+  const prepared = keyedRows.map((item) => {
+    const raw = Object.prototype.hasOwnProperty.call(item.row, column)
+      ? item.row[column]
       : undefined;
-    const valB = Object.prototype.hasOwnProperty.call(b.row, column)
-      ? b.row[column]
-      : undefined;
+    const missing = isMissingValue(raw);
+    const val: CellValue | undefined =
+      !missing && typeof raw === "object" && raw !== null
+        ? safeSerializeSortObject(raw)
+        : (raw as CellValue | undefined);
+    return { item, val, missing };
+  });
 
-    const missingA = isMissingValue(valA);
-    const missingB = isMissingValue(valB);
-
-    if (missingA && missingB) {
-      return a.sourceIndex - b.sourceIndex;
+  prepared.sort((a, b) => {
+    if (a.missing && b.missing) {
+      return a.item.sourceIndex - b.item.sourceIndex;
     }
-    if (missingA) return nullWeight;
-    if (missingB) return -nullWeight;
+    if (a.missing) return nullWeight;
+    if (b.missing) return -nullWeight;
 
     const cmp = compareNonMissingValues(
-      valA as CellValue,
-      valB as CellValue,
+      a.val as CellValue,
+      b.val as CellValue,
       columnType,
       locale,
     );
@@ -166,10 +177,8 @@ export function sortKeyedRows(
     }
 
     // Stable tie-breaker using original import/source index.
-    return a.sourceIndex - b.sourceIndex;
-  };
+    return a.item.sourceIndex - b.item.sourceIndex;
+  });
 
-  const copy = [...keyedRows];
-  copy.sort(comparator);
-  return copy;
+  return prepared.map((entry) => entry.item);
 }

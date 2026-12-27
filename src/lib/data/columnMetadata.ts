@@ -22,7 +22,7 @@ export interface ColumnMetadata {
   nonMissingCount: number;
   /** Count of distinct non-missing values. */
   distinctCount: number;
-  /** Inferred column type from Step 3.2. */
+  /** Inferred column type. */
   inferredType: InferredColumnType;
   /** Optional sample non-missing values in first-seen order. */
   sampleValues: CellValue[];

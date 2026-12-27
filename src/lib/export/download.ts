@@ -8,7 +8,7 @@ import type {
 } from "./types";
 
 const MAX_SLUG_LENGTH = 48;
-const REVOKE_DELAY_MS = 1_500;
+const REVOKE_DELAY_MS = 5_000;
 
 /**
  * Produces a filesystem-safe slug from a source name only.

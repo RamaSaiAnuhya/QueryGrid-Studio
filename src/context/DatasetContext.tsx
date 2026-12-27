@@ -85,6 +85,11 @@ export function DatasetProvider({ children }: { children: ReactNode }) {
   const [recentDatasets, setRecentDatasets] = useState<RecentDatasetEntry[]>(
     [],
   );
+  const recentDatasetsRef = useRef<RecentDatasetEntry[]>(recentDatasets);
+
+  useEffect(() => {
+    recentDatasetsRef.current = recentDatasets;
+  }, [recentDatasets]);
 
   const isDark = resolveIsDarkTheme(preferences.themeMode, systemPrefersDark);
   const hasRawRecords = Boolean(activeDataset?.rawRecords?.length);
@@ -125,28 +130,34 @@ export function DatasetProvider({ children }: { children: ReactNode }) {
     setActiveDatasetId(id);
     setLastError(null);
     setImportPhase("success");
-    setRecentDatasets((prev) => [entry, ...prev].slice(0, MAX_RECENT_DATASETS));
+    const nextRecent = [entry, ...recentDatasetsRef.current].slice(
+      0,
+      MAX_RECENT_DATASETS,
+    );
+    recentDatasetsRef.current = nextRecent;
+    setRecentDatasets(nextRecent);
   }, []);
 
-  const openRecentDataset = useCallback(
-    (entryId: string) => {
-      const target = recentDatasets.find((entry) => entry.id === entryId);
-      if (!target) return;
-      const updated: RecentDatasetEntry = {
-        ...target,
-        openedAt: new Date().toISOString(),
-      };
-      setActiveDataset(updated.dataset);
-      setActiveDatasetId(updated.id);
-      setLastError(null);
-      setImportPhase("success");
-      setRecentDatasets((prev) => [
-        updated,
-        ...prev.filter((entry) => entry.id !== entryId),
-      ]);
-    },
-    [recentDatasets],
-  );
+  const openRecentDataset = useCallback((entryId: string) => {
+    const target = recentDatasetsRef.current.find(
+      (entry) => entry.id === entryId,
+    );
+    if (!target) return;
+    const updated: RecentDatasetEntry = {
+      ...target,
+      openedAt: new Date().toISOString(),
+    };
+    setActiveDataset(updated.dataset);
+    setActiveDatasetId(updated.id);
+    setLastError(null);
+    setImportPhase("success");
+    const nextRecent = [
+      updated,
+      ...recentDatasetsRef.current.filter((entry) => entry.id !== entryId),
+    ];
+    recentDatasetsRef.current = nextRecent;
+    setRecentDatasets(nextRecent);
+  }, []);
 
   const clearRecentDatasets = useCallback(() => {
     setRecentDatasets([]);

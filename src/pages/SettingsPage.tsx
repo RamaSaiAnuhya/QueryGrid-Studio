@@ -70,6 +70,9 @@ export function SettingsPage() {
     null | "preferences" | "workspace"
   >(null);
 
+  const previewInputValue =
+    previewError !== null ? previewDraft : String(preferences.maxPreviewRows);
+
   const datePreview = formatCellValue(SAMPLE_ISO_DATE, {
     inferredType: "date",
     dateFormat: preferences.dateDisplayFormat,
@@ -240,8 +243,9 @@ export function SettingsPage() {
                   Default page size
                 </label>
                 <p className="mt-0.5 max-w-md text-pretty text-[12px] leading-relaxed text-muted">
-                  Initial number of rows shown per page when opening the data
-                  table.
+                  Initial number of rows shown per page when opening a dataset.
+                  You can temporarily switch up to 1,000 rows per page inside
+                  the table.
                 </p>
               </div>
               <select
@@ -397,7 +401,7 @@ export function SettingsPage() {
                 min={1}
                 max={100}
                 step={1}
-                value={previewDraft}
+                value={previewInputValue}
                 aria-invalid={Boolean(previewError)}
                 onChange={(e) => handlePreviewChange(e.target.value)}
                 onBlur={handlePreviewBlur}

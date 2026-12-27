@@ -3,7 +3,7 @@ import { resolveExportColumns } from "./scope";
 import type { ExportColumnScope } from "./types";
 
 export interface JsonExportOptions {
-  /** Column scope resolved from Step 9.1 (`"all"` vs `"visible"`). */
+  /** Column scope resolved (`"all"` vs `"visible"`). */
   columnScope: ExportColumnScope;
   /** All dataset columns in canonical order. */
   allColumns: readonly string[];

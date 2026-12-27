@@ -4,7 +4,7 @@ import { resolveExportColumns } from "./scope";
 import type { ExportColumnScope } from "./types";
 
 export interface CsvExportOptions {
-  /** Column scope resolved from Step 9.1 (`"all"` vs `"visible"`). */
+  /** Column scope resolved (`"all"` vs `"visible"`). */
   columnScope: ExportColumnScope;
   /** All dataset columns in canonical order. */
   allColumns: readonly string[];
@@ -18,8 +18,8 @@ export interface CsvExportOptions {
 
 const INTERNAL_METADATA_KEYS = new Set(["__rowId", "rowId", "sourceIndex"]);
 
-const FORMULA_PREFIX_PATTERN = /^[=+\-@\t\r]/;
-const LEADING_WS_FORMULA_PATTERN = /^[\s\t\r]+[=+\-@]/;
+const FORMULA_PREFIX_PATTERN = /^[=+\-@\t\r\n]/;
+const LEADING_WS_FORMULA_PATTERN = /^[\s\t\r\n]+[=+\-@]/;
 const PLAIN_NUMERIC_STRING_PATTERN =
   /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
 

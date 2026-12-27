@@ -21,6 +21,8 @@ export interface TableRowProps {
   rowNumber?: number;
   /** 0-based index within the current page/virtual list. */
   rowIndex?: number;
+  /** Optional roving tabIndex override for keyboard navigation. */
+  tabIndex?: number;
   /** Optional keyboard navigation handler for ArrowUp/ArrowDown/Home/End. */
   onNavigateRow?: (currentIndex: number, key: string) => void;
 }
@@ -43,6 +45,7 @@ export const TableRow = memo(function TableRow({
   onSelectRow,
   rowNumber,
   rowIndex,
+  tabIndex,
   onNavigateRow,
 }: TableRowProps) {
   const isInteractive = Boolean(onSelectRow || onNavigateRow);
@@ -73,7 +76,7 @@ export const TableRow = memo(function TableRow({
       data-row-id={item.rowId}
       data-row-index={rowIndex}
       data-selected={isSelected ? "true" : undefined}
-      tabIndex={isInteractive ? 0 : undefined}
+      tabIndex={isInteractive ? (tabIndex ?? 0) : undefined}
       onClick={onSelectRow ? () => onSelectRow(item.rowId) : undefined}
       onKeyDown={isInteractive ? handleKeyDown : undefined}
       className={`group/row border-b border-border/60 transition-colors last:border-0 focus-visible:-outline-offset-2 ${
@@ -83,7 +86,7 @@ export const TableRow = memo(function TableRow({
       {typeof rowNumber === "number" && (
         <td
           aria-hidden="true"
-          className={`w-10 border-r text-right align-middle font-mono text-[10.5px] tabular-nums transition-colors ${GUTTER_PADDING[density]} ${
+          className={`w-10 text-right align-middle font-mono text-[10.5px] tabular-nums transition-colors ${GUTTER_PADDING[density]} ${
             isSelected
               ? "border-mark bg-mark font-semibold text-mark-ink"
               : "border-border/60 text-faint group-hover/row:text-muted"

@@ -240,6 +240,13 @@ export function DataTable({
     }
   }, [density, isVirtualized, rowVirtualizer]);
 
+  const activeTabStopIndex = useMemo(() => {
+    if (pageRows.length === 0) return -1;
+    if (!selectedRowId) return 0;
+    const found = pageRows.findIndex((item) => item.rowId === selectedRowId);
+    return found >= 0 ? found : 0;
+  }, [pageRows, selectedRowId]);
+
   const handleNavigateRow = useCallback(
     (currentIndex: number, key: string) => {
       const nextIndex = getNextFocusedRowIndex(
@@ -253,14 +260,22 @@ export function DataTable({
         rowVirtualizer.scrollToIndex(nextIndex, { align: "auto" });
       }
 
-      window.requestAnimationFrame(() => {
+      const focusTarget = (attemptsLeft: number) => {
         const container = scrollContainerRef.current;
         if (!container) return;
         const target = container.querySelector<HTMLTableRowElement>(
           `tr[data-row-index="${nextIndex}"]`,
         );
-        target?.focus();
-      });
+        if (target) {
+          target.focus();
+          return;
+        }
+        if (attemptsLeft > 0) {
+          window.requestAnimationFrame(() => focusTarget(attemptsLeft - 1));
+        }
+      };
+
+      window.requestAnimationFrame(() => focusTarget(3));
     },
     [pageRows.length, isVirtualized, rowVirtualizer],
   );
@@ -422,6 +437,9 @@ export function DataTable({
                       onSelectRow={onSelectRow}
                       rowNumber={clampedPage * pageSize + virtualRow.index + 1}
                       rowIndex={virtualRow.index}
+                      tabIndex={
+                        virtualRow.index === activeTabStopIndex ? 0 : -1
+                      }
                       onNavigateRow={handleNavigateRow}
                     />
                   );
@@ -450,6 +468,7 @@ export function DataTable({
                   onSelectRow={onSelectRow}
                   rowNumber={clampedPage * pageSize + index + 1}
                   rowIndex={index}
+                  tabIndex={index === activeTabStopIndex ? 0 : -1}
                   onNavigateRow={handleNavigateRow}
                 />
               ))
