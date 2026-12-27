@@ -40,6 +40,16 @@ export function TableSearchBar({
   }
 
   useEffect(() => {
+    if (pendingDraftRef.current !== null && pendingDraftRef.current !== draft) {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      pendingDraftRef.current = null;
+    }
+  }, [draft]);
+
+  useEffect(() => {
     const pending = pendingDraftRef.current;
     if (pending === null) return;
     if (pending === value) {

@@ -20,21 +20,13 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
-function cloneRecords(
-  records: Record<string, unknown>[],
-): Record<string, unknown>[] {
-  if (typeof structuredClone === "function") {
-    return structuredClone(records);
-  }
-  return JSON.parse(JSON.stringify(records)) as Record<string, unknown>[];
-}
-
 function normalizeCellValue(
   value: unknown,
   nestedMode: "stringify" | "reject",
   rowIndex: number,
   key: string,
   warnings: string[],
+  nestedCounts: Map<string, { count: number; firstRow: number }>,
 ): ParseResult<CellValue> {
   if (value === undefined || value === null) {
     return { success: true, data: null };
@@ -64,9 +56,12 @@ function normalizeCellValue(
 
   try {
     const serialized = JSON.stringify(value);
-    warnings.push(
-      `Row ${rowIndex + 1}, column "${key}": nested value serialized as JSON string.`,
-    );
+    const existing = nestedCounts.get(key);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      nestedCounts.set(key, { count: 1, firstRow: rowIndex + 1 });
+    }
     return { success: true, data: serialized ?? null };
   } catch {
     return createParseError(
@@ -104,7 +99,7 @@ function positionToLine(text: string, position: number): number {
  * - Normalizes a single root object into a 1-row dataset
  * - Accepts an empty array as a valid 0-row dataset
  * - Collects union of keys across rows; missing keys become null
- * - Preserves cloned raw records for nested JSON inspection
+ * - Preserves fresh JSON.parse raw records for nested JSON inspection without a redundant structuredClone
  */
 export function parseJson(
   rawText: string,
@@ -194,13 +189,15 @@ export function parseJson(
   const columns = Array.from(columnSet);
 
   const warnings: string[] = [];
-  const rows: DatasetRow[] = [];
+  const nestedCounts = new Map<string, { count: number; firstRow: number }>();
+  const rows: DatasetRow[] = new Array<DatasetRow>(rawRecords.length);
 
   for (let rowIndex = 0; rowIndex < rawRecords.length; rowIndex++) {
     const record = rawRecords[rowIndex];
     const row: DatasetRow = {};
 
-    for (const col of columns) {
+    for (let colIdx = 0; colIdx < columns.length; colIdx++) {
+      const col = columns[colIdx];
       if (!Object.prototype.hasOwnProperty.call(record, col)) {
         row[col] = null;
         continue;
@@ -212,6 +209,7 @@ export function parseJson(
         rowIndex,
         col,
         warnings,
+        nestedCounts,
       );
 
       if (!cellResult.success) {
@@ -221,7 +219,15 @@ export function parseJson(
       row[col] = cellResult.data;
     }
 
-    rows.push(row);
+    rows[rowIndex] = row;
+  }
+
+  for (const [col, info] of nestedCounts.entries()) {
+    warnings.push(
+      info.count === 1
+        ? `Row ${info.firstRow}, column "${col}": nested value serialized as JSON string.`
+        : `Column "${col}": ${info.count.toLocaleString()} nested values serialized as JSON strings (first at row ${info.firstRow}).`,
+    );
   }
 
   return {
@@ -233,7 +239,8 @@ export function parseJson(
       rows,
       rowCount: rows.length,
       warnings,
-      rawRecords: cloneRecords(rawRecords),
+      // JSON.parse returns freshly allocated objects; rows is built separately without mutating rawRecords.
+      rawRecords,
     },
   };
 }

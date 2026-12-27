@@ -78,10 +78,14 @@ function isValidDateByPolicy(
 }
 
 function hasSuspiciousWhitespace(value: unknown): boolean {
-  if (typeof value !== "string") return false;
-  if (value !== value.trim()) return true;
-  if (/\t|\r|\n/.test(value)) return true;
-  if (/ {2,}/.test(value)) return true;
+  if (typeof value !== "string" || value.length === 0) return false;
+  if (value.charCodeAt(0) <= 32 || value.charCodeAt(value.length - 1) <= 32) {
+    if (value !== value.trim()) return true;
+  }
+  if (value.includes("\t") || value.includes("\r") || value.includes("\n")) {
+    return true;
+  }
+  if (value.includes("  ")) return true;
   return false;
 }
 
@@ -95,9 +99,10 @@ function foldCategoryKey(value: string): string {
 
 function collectColumns(rows: readonly RowWithId[]): string[] {
   const seen = new Set<string>();
-  for (const entry of rows) {
-    for (const key of Object.keys(entry.row)) {
-      seen.add(key);
+  for (let i = 0; i < rows.length; i++) {
+    const keys = Object.keys(rows[i].row);
+    for (let j = 0; j < keys.length; j++) {
+      seen.add(keys[j]);
     }
   }
   return Array.from(seen);
@@ -152,34 +157,59 @@ export function profileDatasetQuality(
     });
   }
 
-  for (const col of columns) {
+  for (let colIdx = 0; colIdx < columns.length; colIdx++) {
+    const col = columns[colIdx];
     let missingCount = 0;
     let invalidDateCount = 0;
     let suspiciousWhitespaceCount = 0;
+    let firstType: string | null = null;
     const typeSet = new Set<string>();
     const missingRowIds: string[] = [];
     const invalidDateRowIds: string[] = [];
     const whitespaceRowIds: string[] = [];
-    const nonMissingRowIds: string[] = [];
     const categoryRowIds = new Map<string, string[]>();
     const rawCategoryCounts = new Map<string, number>();
+    const foldedCache = new Map<string, string>();
+    const foldedKeys = new Set<string>();
+    let cardinalityExceeded = false;
 
     const shouldCheckDates =
       normalizedOptions.datePolicy !== "off" &&
       (explicitDateCols.has(col) || DATE_LIKE_COL_RE.test(col));
+    const shouldCheckWhitespace = normalizedOptions.checkSuspiciousWhitespace;
+    const shouldCheckCategories = normalizedOptions.checkInconsistentCategories;
+    const maxCard = normalizedOptions.maxCategoricalCardinality;
 
-    for (const entry of rows) {
+    for (let i = 0; i < rowCount; i++) {
+      const entry = rows[i];
       const val: unknown = (entry.row as DatasetRow)[col];
 
-      if (isMissingValue(val)) {
+      if (val === null || val === undefined) {
         missingCount += 1;
         missingRowIds.push(entry.rowId);
         continue;
       }
 
-      nonMissingRowIds.push(entry.rowId);
-      const inferred = inferValueType(val);
-      typeSet.add(inferred);
+      let trimmedString: string | null = null;
+      if (typeof val === "string") {
+        trimmedString = val.trim();
+        if (trimmedString.length === 0) {
+          missingCount += 1;
+          missingRowIds.push(entry.rowId);
+          continue;
+        }
+      }
+
+      const inferred: string =
+        firstType === null || firstType !== "string" || trimmedString === null
+          ? inferValueType(val)
+          : "string";
+      if (firstType === null) {
+        firstType = inferred;
+        typeSet.add(inferred);
+      } else if (inferred !== firstType) {
+        typeSet.add(inferred);
+      }
 
       if (
         shouldCheckDates &&
@@ -189,29 +219,39 @@ export function profileDatasetQuality(
         invalidDateRowIds.push(entry.rowId);
       }
 
-      if (
-        normalizedOptions.checkSuspiciousWhitespace &&
-        hasSuspiciousWhitespace(val)
-      ) {
+      if (shouldCheckWhitespace && hasSuspiciousWhitespace(val)) {
         suspiciousWhitespaceCount += 1;
         whitespaceRowIds.push(entry.rowId);
       }
 
       if (
-        normalizedOptions.checkInconsistentCategories &&
-        typeof val === "string"
+        shouldCheckCategories &&
+        !cardinalityExceeded &&
+        trimmedString !== null
       ) {
-        const trimmed = val.trim();
-        if (trimmed.length > 0) {
-          rawCategoryCounts.set(
-            trimmed,
-            (rawCategoryCounts.get(trimmed) ?? 0) + 1,
-          );
-          const folded = foldCategoryKey(trimmed);
-          const ids = categoryRowIds.get(folded) ?? [];
-          ids.push(entry.rowId);
+        let folded = foldedCache.get(trimmedString);
+        if (folded === undefined) {
+          folded = foldCategoryKey(trimmedString);
+          foldedCache.set(trimmedString, folded);
+          foldedKeys.add(folded);
+          if (foldedKeys.size > maxCard) {
+            cardinalityExceeded = true;
+            categoryRowIds.clear();
+            rawCategoryCounts.clear();
+            foldedCache.clear();
+            continue;
+          }
+        }
+        rawCategoryCounts.set(
+          trimmedString,
+          (rawCategoryCounts.get(trimmedString) ?? 0) + 1,
+        );
+        let ids = categoryRowIds.get(folded);
+        if (!ids) {
+          ids = [];
           categoryRowIds.set(folded, ids);
         }
+        ids.push(entry.rowId);
       }
     }
 
@@ -220,22 +260,30 @@ export function profileDatasetQuality(
     const inferredTypes = Array.from(typeSet).sort();
     const hasMixedTypes = inferredTypes.length > 1;
 
+    // Collect nonMissingRowIds only for mixed-type columns (avoids 50k × N allocations on clean data).
+    let nonMissingRowIds: string[] = [];
+    if (hasMixedTypes) {
+      nonMissingRowIds = [];
+      for (let i = 0; i < rowCount; i++) {
+        const entry = rows[i];
+        const val: unknown = (entry.row as DatasetRow)[col];
+        if (!isMissingValue(val)) {
+          nonMissingRowIds.push(entry.rowId);
+        }
+      }
+    }
+
     // 7. Optional inconsistent categorical values
     const variantBuckets = new Map<string, Map<string, number>>();
-    if (normalizedOptions.checkInconsistentCategories) {
-      const foldedKeys = new Set<string>();
-      for (const raw of rawCategoryCounts.keys()) {
-        foldedKeys.add(foldCategoryKey(raw));
-      }
-
-      if (foldedKeys.size <= normalizedOptions.maxCategoricalCardinality) {
-        for (const [raw, count] of rawCategoryCounts.entries()) {
-          const folded = foldCategoryKey(raw);
-          const bucket =
-            variantBuckets.get(folded) ?? new Map<string, number>();
-          bucket.set(raw, (bucket.get(raw) ?? 0) + count);
+    if (shouldCheckCategories && !cardinalityExceeded) {
+      for (const [raw, count] of rawCategoryCounts.entries()) {
+        const folded = foldedCache.get(raw) ?? foldCategoryKey(raw);
+        let bucket = variantBuckets.get(folded);
+        if (!bucket) {
+          bucket = new Map<string, number>();
           variantBuckets.set(folded, bucket);
         }
+        bucket.set(raw, (bucket.get(raw) ?? 0) + count);
       }
     }
 

@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle,
@@ -136,13 +142,33 @@ export function ImportDataPage() {
   const [searchByDataset, setSearchByDataset] = useState<
     Record<string, string>
   >({});
+  const [pageSizeByDataset, setPageSizeByDataset] = useState<
+    Record<string, number>
+  >({});
 
   const datasetKey = activeDatasetId ?? "";
   const searchQuery = activeDataset ? (searchByDataset[datasetKey] ?? "") : "";
-  const setSearchQuery = (nextQuery: string) => {
-    if (!activeDataset) return;
-    setSearchByDataset((prev) => ({ ...prev, [datasetKey]: nextQuery }));
-  };
+  const setSearchQuery = useCallback(
+    (nextQuery: string) => {
+      if (!activeDataset) return;
+      setSearchByDataset((prev) => ({ ...prev, [datasetKey]: nextQuery }));
+    },
+    [activeDataset, datasetKey],
+  );
+  const activePageSize = activeDataset
+    ? (pageSizeByDataset[datasetKey] ?? preferences.defaultPageSize)
+    : preferences.defaultPageSize;
+  const handlePageSizeChange = useCallback(
+    (nextPageSize: number) => {
+      if (!activeDataset) return;
+      if (!Number.isFinite(nextPageSize) || nextPageSize < 1) return;
+      setPageSizeByDataset((prev) => ({
+        ...prev,
+        [datasetKey]: Math.floor(nextPageSize),
+      }));
+    },
+    [activeDataset, datasetKey],
+  );
   const resolvedDelimiter =
     preferences.defaultDelimiter === "auto"
       ? undefined
@@ -286,12 +312,7 @@ export function ImportDataPage() {
 
   const keyedRows = useMemo<KeyedRow[]>(() => {
     if (!activeDataset) return [];
-    const rowsWithIds = attachRowIds(activeDataset.rows);
-    return rowsWithIds.map((entry, index) => ({
-      rowId: entry.rowId,
-      sourceIndex: entry.sourceIndex ?? index,
-      row: entry.row,
-    }));
+    return attachRowIds(activeDataset.rows);
   }, [activeDataset]);
 
   const qualityReport = useMemo(
@@ -361,12 +382,12 @@ export function ImportDataPage() {
   );
 
   const numericStats = useMemo(() => {
-    if (!activeDataset) return [];
+    if (!activeDataset || activeTab !== "stats") return [];
     return calculateDatasetNumericStats(exportRows, activeDataset.columns, {
       metadataByColumn,
       parseNumericStrings: true,
     });
-  }, [activeDataset, exportRows, metadataByColumn]);
+  }, [activeDataset, activeTab, exportRows, metadataByColumn]);
 
   const leadingZeroColumns = useMemo(() => {
     if (!activeDataset) return [];
@@ -449,54 +470,69 @@ export function ImportDataPage() {
     }
   };
 
-  const handleCloseInspector = () => {
+  const handleCloseInspector = useCallback(() => {
     if (!activeDataset) return;
     setSelectedRowByDataset((prev) => ({ ...prev, [datasetKey]: null }));
-  };
+  }, [activeDataset, datasetKey]);
 
-  const handleSelectRow = (rowId: string) => {
-    if (!activeDataset) return;
-    setSelectedRowByDataset((prev) => ({
-      ...prev,
-      [datasetKey]: prev[datasetKey] === rowId ? null : rowId,
-    }));
-  };
+  const handleSelectRow = useCallback(
+    (rowId: string) => {
+      if (!activeDataset) return;
+      setSelectedRowByDataset((prev) => ({
+        ...prev,
+        [datasetKey]: prev[datasetKey] === rowId ? null : rowId,
+      }));
+    },
+    [activeDataset, datasetKey],
+  );
 
-  const handleEngineChange = (nextEngine: TableEngine) => {
-    if (!activeDataset) return;
-    setEngineByDataset((prev) => ({ ...prev, [datasetKey]: nextEngine }));
-  };
+  const handleEngineChange = useCallback(
+    (nextEngine: TableEngine) => {
+      if (!activeDataset) return;
+      setEngineByDataset((prev) => ({ ...prev, [datasetKey]: nextEngine }));
+    },
+    [activeDataset, datasetKey],
+  );
 
-  const handleColumnFiltersChange = (
-    nextFilters: Record<string, ColumnFilterRule>,
-  ) => {
-    if (!activeDataset) return;
-    setFiltersByDataset((prev) => ({ ...prev, [datasetKey]: nextFilters }));
-  };
+  const handleColumnFiltersChange = useCallback(
+    (nextFilters: Record<string, ColumnFilterRule>) => {
+      if (!activeDataset) return;
+      setFiltersByDataset((prev) => ({ ...prev, [datasetKey]: nextFilters }));
+    },
+    [activeDataset, datasetKey],
+  );
 
-  const handleExpressionChange = (nextExpression: FilterExpression) => {
-    if (!activeDataset) return;
-    setAstFiltersByDataset((prev) => ({
-      ...prev,
-      [datasetKey]: nextExpression,
-    }));
-  };
+  const handleExpressionChange = useCallback(
+    (nextExpression: FilterExpression) => {
+      if (!activeDataset) return;
+      setAstFiltersByDataset((prev) => ({
+        ...prev,
+        [datasetKey]: nextExpression,
+      }));
+    },
+    [activeDataset, datasetKey],
+  );
 
-  const handleClearAllFilters = () => {
+  const handleClearAllFilters = useCallback(() => {
     handleColumnFiltersChange({});
-    handleClearQualityFilter();
+    setQualityRowIdFilter(null);
+    setQualityFilterLabel(null);
+    setQualityFilterDatasetKey(null);
     if (activeDataset) {
       setAstFiltersByDataset((prev) => ({
         ...prev,
         [datasetKey]: createEmptyExpression("AND"),
       }));
     }
-  };
+  }, [activeDataset, datasetKey, handleColumnFiltersChange]);
 
-  const handleSortChange = (nextSort: SortState | null) => {
-    if (!activeDataset) return;
-    setSortByDataset((prev) => ({ ...prev, [datasetKey]: nextSort }));
-  };
+  const handleSortChange = useCallback(
+    (nextSort: SortState | null) => {
+      if (!activeDataset) return;
+      setSortByDataset((prev) => ({ ...prev, [datasetKey]: nextSort }));
+    },
+    [activeDataset, datasetKey],
+  );
 
   const updateCurrentVisibility = (
     updater: (
@@ -576,6 +612,7 @@ export function ImportDataPage() {
     dropKey(setSortByDataset);
     dropKey(setSelectedRowByDataset);
     dropKey(setSearchByDataset);
+    dropKey(setPageSizeByDataset);
     showToast({
       tone: "info",
       title: "Table view reset",
@@ -1025,7 +1062,7 @@ export function ImportDataPage() {
                 />
 
                 <TableEngineSwitch
-                  key={`${datasetKey}-${preferences.defaultPageSize}`}
+                  key={datasetKey}
                   engine={tableEngine}
                   onEngineChange={handleEngineChange}
                   columns={
@@ -1051,7 +1088,8 @@ export function ImportDataPage() {
                     hasActiveAstFilters || hasActiveQualityFilter
                   }
                   onClearExternalFilters={handleClearAllFilters}
-                  pageSize={preferences.defaultPageSize}
+                  pageSize={activePageSize}
+                  onPageSizeChange={handlePageSizeChange}
                   emptyMessage="This dataset has 0 rows. Import a file with records or paste data to inspect rows."
                 />
               </>

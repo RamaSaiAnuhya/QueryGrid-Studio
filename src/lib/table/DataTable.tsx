@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { SearchX } from "lucide-react";
 import type { ColumnMetadata } from "../../lib/data/columnMetadata";
 import type { DatasetRow } from "../../lib/parsers/types";
@@ -18,6 +19,13 @@ import {
   sortKeyedRows,
   type SortState,
 } from "../../lib/table/sortRows";
+import {
+  VIRTUAL_OVERSCAN,
+  getEstimatedRowHeight,
+  getNextFocusedRowIndex,
+  getVirtualSpacerHeights,
+  shouldVirtualizeRows,
+} from "./virtualization";
 import { TableHeader } from "./TableHeader";
 import { TablePagination } from "./TablePagination";
 import { TableRow } from "./TableRow";
@@ -89,6 +97,7 @@ export function DataTable({
     Record<string, ColumnFilterRule>
   >({});
   const [internalSort, setInternalSort] = useState<SortState | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   const page = controlledPage ?? internalPage;
   const pageSize = controlledPageSize ?? internalPageSize;
@@ -97,57 +106,75 @@ export function DataTable({
   const sortState =
     controlledSortState !== undefined ? controlledSortState : internalSort;
 
-  const setPage = (nextPage: number) => {
-    setInternalPage(nextPage);
-    onPageChange?.(nextPage);
-  };
+  const setPage = useCallback(
+    (nextPage: number) => {
+      setInternalPage(nextPage);
+      onPageChange?.(nextPage);
+    },
+    [onPageChange],
+  );
 
-  const setPageSize = (nextSize: number) => {
-    setInternalPageSize(nextSize);
-    onPageSizeChange?.(nextSize);
-  };
+  const setPageSize = useCallback(
+    (nextSize: number) => {
+      setInternalPageSize(nextSize);
+      onPageSizeChange?.(nextSize);
+    },
+    [onPageSizeChange],
+  );
 
-  const setSortState = (nextSort: SortState | null) => {
-    setInternalSort(nextSort);
-    onSortChange?.(nextSort);
-    setPage(0);
-  };
+  const setSortState = useCallback(
+    (nextSort: SortState | null) => {
+      setInternalSort(nextSort);
+      onSortChange?.(nextSort);
+      setPage(0);
+    },
+    [onSortChange, setPage],
+  );
 
-  const handleToggleSort = (column: string) => {
-    setSortState(cycleSortState(sortState, column));
-  };
+  const handleToggleSort = useCallback(
+    (column: string) => {
+      setSortState(cycleSortState(sortState, column));
+    },
+    [sortState, setSortState],
+  );
 
-  const handleSearchChange = (nextQuery: string) => {
-    setInternalQuery(nextQuery);
-    onSearchQueryChange?.(nextQuery);
-    setPage(0);
-  };
+  const handleSearchChange = useCallback(
+    (nextQuery: string) => {
+      setInternalQuery(nextQuery);
+      onSearchQueryChange?.(nextQuery);
+      setPage(0);
+    },
+    [onSearchQueryChange, setPage],
+  );
 
-  const setColumnFilters = (nextFilters: Record<string, ColumnFilterRule>) => {
-    setInternalFilters(nextFilters);
-    onColumnFiltersChange?.(nextFilters);
-    setPage(0);
-  };
+  const setColumnFilters = useCallback(
+    (nextFilters: Record<string, ColumnFilterRule>) => {
+      setInternalFilters(nextFilters);
+      onColumnFiltersChange?.(nextFilters);
+      setPage(0);
+    },
+    [onColumnFiltersChange, setPage],
+  );
 
-  const handleColumnFilterChange = (
-    column: string,
-    rule: ColumnFilterRule | null,
-  ) => {
-    const next = { ...columnFilters };
-    if (rule === null) {
-      delete next[column];
-    } else {
-      next[column] = rule;
-    }
-    setColumnFilters(next);
-  };
+  const handleColumnFilterChange = useCallback(
+    (column: string, rule: ColumnFilterRule | null) => {
+      const next = { ...columnFilters };
+      if (rule === null) {
+        delete next[column];
+      } else {
+        next[column] = rule;
+      }
+      setColumnFilters(next);
+    },
+    [columnFilters, setColumnFilters],
+  );
 
-  const handleClearAllFilters = () => {
+  const handleClearAllFilters = useCallback(() => {
     setInternalQuery("");
     onSearchQueryChange?.("");
     setColumnFilters({});
     setPage(0);
-  };
+  }, [onSearchQueryChange, setColumnFilters, setPage]);
 
   const keyedRows = useMemo(() => attachRowIds(rows), [rows]);
 
@@ -188,6 +215,55 @@ export function DataTable({
     const start = clampedPage * pageSize;
     return sortedRows.slice(start, start + pageSize);
   }, [sortedRows, clampedPage, pageSize]);
+
+  const isVirtualized = shouldVirtualizeRows(pageRows.length);
+  const estimatedRowHeight = getEstimatedRowHeight(density);
+
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const rowVirtualizer = useVirtualizer({
+    count: isVirtualized ? pageRows.length : 0,
+    getScrollElement: () => scrollContainerRef.current,
+    estimateSize: () => estimatedRowHeight,
+    overscan: VIRTUAL_OVERSCAN,
+  });
+
+  // Reset scroll offset when paging or filtering shrinks/changes the current slice.
+  useEffect(() => {
+    if (isVirtualized && scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+  }, [clampedPage, pageSize, isVirtualized]);
+
+  useEffect(() => {
+    if (isVirtualized) {
+      rowVirtualizer.measure();
+    }
+  }, [density, isVirtualized, rowVirtualizer]);
+
+  const handleNavigateRow = useCallback(
+    (currentIndex: number, key: string) => {
+      const nextIndex = getNextFocusedRowIndex(
+        currentIndex,
+        key,
+        pageRows.length,
+      );
+      if (nextIndex === null) return;
+
+      if (isVirtualized) {
+        rowVirtualizer.scrollToIndex(nextIndex, { align: "auto" });
+      }
+
+      window.requestAnimationFrame(() => {
+        const container = scrollContainerRef.current;
+        if (!container) return;
+        const target = container.querySelector<HTMLTableRowElement>(
+          `tr[data-row-index="${nextIndex}"]`,
+        );
+        target?.focus();
+      });
+    },
+    [pageRows.length, isVirtualized, rowVirtualizer],
+  );
 
   if (columns.length === 0 && rows.length === 0) {
     return (
@@ -239,6 +315,11 @@ export function DataTable({
         ? "Clear search"
         : "Clear filters";
 
+  const virtualItems = isVirtualized ? rowVirtualizer.getVirtualItems() : [];
+  const { paddingTop, paddingBottom } = isVirtualized
+    ? getVirtualSpacerHeights(virtualItems, rowVirtualizer.getTotalSize())
+    : { paddingTop: 0, paddingBottom: 0 };
+
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-surface">
       {enableSearch && (
@@ -263,7 +344,13 @@ export function DataTable({
         onClearSort={() => setSortState(null)}
       />
 
-      <div className="scroll-slim relative overflow-x-auto">
+      <div
+        ref={scrollContainerRef}
+        data-virtualized={isVirtualized ? "true" : undefined}
+        className={`scroll-slim relative overflow-auto ${
+          isVirtualized ? "max-h-[65vh]" : ""
+        }`}
+      >
         <table className="w-full min-w-full border-collapse text-left text-[12px]">
           <TableHeader
             columns={columns}
@@ -308,6 +395,46 @@ export function DataTable({
                   </div>
                 </td>
               </tr>
+            ) : isVirtualized ? (
+              <>
+                {paddingTop > 0 && (
+                  <tr aria-hidden="true">
+                    <td
+                      colSpan={columns.length + 1}
+                      style={{ height: paddingTop, padding: 0, border: 0 }}
+                    />
+                  </tr>
+                )}
+                {virtualItems.map((virtualRow) => {
+                  const item = pageRows[virtualRow.index];
+                  if (!item) return null;
+                  return (
+                    <TableRow
+                      key={item.rowId}
+                      item={item}
+                      columns={columns}
+                      metadataByColumn={metadataByColumn}
+                      locale={locale}
+                      dateFormat={dateFormat}
+                      density={density}
+                      maxStringLength={maxStringLength}
+                      isSelected={selectedRowId === item.rowId}
+                      onSelectRow={onSelectRow}
+                      rowNumber={clampedPage * pageSize + virtualRow.index + 1}
+                      rowIndex={virtualRow.index}
+                      onNavigateRow={handleNavigateRow}
+                    />
+                  );
+                })}
+                {paddingBottom > 0 && (
+                  <tr aria-hidden="true">
+                    <td
+                      colSpan={columns.length + 1}
+                      style={{ height: paddingBottom, padding: 0, border: 0 }}
+                    />
+                  </tr>
+                )}
+              </>
             ) : (
               pageRows.map((item, index) => (
                 <TableRow
@@ -322,6 +449,8 @@ export function DataTable({
                   isSelected={selectedRowId === item.rowId}
                   onSelectRow={onSelectRow}
                   rowNumber={clampedPage * pageSize + index + 1}
+                  rowIndex={index}
+                  onNavigateRow={handleNavigateRow}
                 />
               ))
             )}

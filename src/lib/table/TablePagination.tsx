@@ -26,7 +26,7 @@ export function TablePagination({
   pageSize,
   totalFilteredRows,
   totalUnfilteredRows,
-  pageSizeOptions = [10, 25, 50, 100],
+  pageSizeOptions = [10, 25, 50, 100, 250, 500, 1000],
   onPageChange,
   onPageSizeChange,
 }: TablePaginationProps) {

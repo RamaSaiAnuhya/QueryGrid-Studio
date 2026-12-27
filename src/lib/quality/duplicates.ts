@@ -40,19 +40,21 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
+const hasOwn = Object.prototype.hasOwnProperty;
+
 /**
  * Produces a deterministic, key-order-independent canonical representation
  * for nested values without mutating the source row.
  */
 export function canonicalizeValue(
   value: unknown,
-  seen: WeakSet<object> = new WeakSet(),
+  seen?: WeakSet<object>,
 ): string {
   if (value === null) return "null";
   if (value === undefined) return "undef:";
 
   const type = typeof value;
-  if (type === "boolean") return `bool:${String(value)}`;
+  if (type === "boolean") return value ? "bool:true" : "bool:false";
   if (type === "number") {
     if (Number.isNaN(value)) return "num:NaN";
     if (Object.is(value, -0)) return "num:-0";
@@ -66,26 +68,50 @@ export function canonicalizeValue(
     return Number.isNaN(ts) ? "date:Invalid" : `date:${value.toISOString()}`;
   }
 
+  const activeSeen = seen ?? new WeakSet<object>();
+
   if (Array.isArray(value)) {
-    if (seen.has(value)) return "cycle:array";
-    seen.add(value);
-    const items = value.map((item) => canonicalizeValue(item, seen));
-    seen.delete(value);
+    if (activeSeen.has(value)) return "cycle:array";
+    activeSeen.add(value);
+    const items = new Array<string>(value.length);
+    for (let i = 0; i < value.length; i++) {
+      items[i] = canonicalizeValue(value[i], activeSeen);
+    }
+    activeSeen.delete(value);
     return `[${items.join(",")}]`;
   }
 
   if (isPlainObject(value)) {
-    if (seen.has(value)) return "cycle:object";
-    seen.add(value);
+    if (activeSeen.has(value)) return "cycle:object";
+    activeSeen.add(value);
     const keys = Object.keys(value).sort();
-    const pairs = keys.map(
-      (key) => `${JSON.stringify(key)}:${canonicalizeValue(value[key], seen)}`,
-    );
-    seen.delete(value);
+    const pairs = new Array<string>(keys.length);
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      pairs[i] =
+        `${JSON.stringify(key)}:${canonicalizeValue(value[key], activeSeen)}`;
+    }
+    activeSeen.delete(value);
     return `{${pairs.join(",")}}`;
   }
 
   return `other:${type}:${String(value)}`;
+}
+
+function buildRowSignatureFromSortedKeys(
+  row: DatasetRow,
+  sortedKeys: readonly string[],
+  serializedKeys: readonly string[],
+): string {
+  let out = "{";
+  for (let i = 0; i < sortedKeys.length; i++) {
+    if (i > 0) out += ",";
+    out += serializedKeys[i];
+    out += ":";
+    out += canonicalizeValue(row[sortedKeys[i]]);
+  }
+  out += "}";
+  return out;
 }
 
 /**
@@ -96,23 +122,22 @@ export function getRowSignature(
   row: DatasetRow,
   options: DuplicateDetectionOptions = {},
 ): string {
-  const excluded = new Set([
-    ...DEFAULT_EXCLUDED_KEYS,
-    ...(options.excludeKeys ?? []),
-  ]);
+  const extraExcluded = options.excludeKeys;
+  const excluded =
+    extraExcluded && extraExcluded.length > 0
+      ? new Set([...DEFAULT_EXCLUDED_KEYS, ...extraExcluded])
+      : DEFAULT_EXCLUDED_KEYS;
 
-  const keys = options.fields
-    ? [...options.fields].filter((k) => !excluded.has(k)).sort()
-    : Object.keys(row)
-        .filter((k) => !excluded.has(k))
-        .sort();
-
-  const projected: Record<string, unknown> = {};
-  for (const key of keys) {
-    projected[key] = row[key];
+  const sourceKeys = options.fields ?? Object.keys(row);
+  const keys: string[] = [];
+  for (let i = 0; i < sourceKeys.length; i++) {
+    const k = sourceKeys[i];
+    if (!excluded.has(k)) keys.push(k);
   }
+  keys.sort();
 
-  return canonicalizeValue(projected);
+  const serializedKeys = keys.map((k) => JSON.stringify(k));
+  return buildRowSignatureFromSortedKeys(row, keys, serializedKeys);
 }
 
 /**
@@ -122,24 +147,100 @@ export function detectDuplicateRows(
   rows: readonly RowWithId[],
   options: DuplicateDetectionOptions = {},
 ): DuplicateDetectionResult {
-  const buckets = new Map<string, DuplicateGroup>();
+  const singletons = new Map<string, RowWithId>();
+  const duplicateGroups = new Map<string, DuplicateGroup>();
+  const extraExcluded = options.excludeKeys;
+  const excluded =
+    extraExcluded && extraExcluded.length > 0
+      ? new Set([...DEFAULT_EXCLUDED_KEYS, ...extraExcluded])
+      : DEFAULT_EXCLUDED_KEYS;
 
-  for (const entry of rows) {
-    const signature = getRowSignature(entry.row, options);
-    const existing = buckets.get(signature);
+  // Fast path: reuse sorted key metadata when consecutive rows share the exact same schema.
+  let cachedRawKeys: string[] | null = null;
+  let cachedSortedKeys: string[] = [];
+  let cachedSerializedKeys: string[] = [];
+  let explicitSortedKeys: string[] | null = null;
+  let explicitSerializedKeys: string[] | null = null;
 
-    if (existing) {
-      existing.count += 1;
-      existing.rowIds.push(entry.rowId);
-      existing.sourceIndices.push(entry.sourceIndex);
+  if (options.fields) {
+    const filtered: string[] = [];
+    for (let i = 0; i < options.fields.length; i++) {
+      const k = options.fields[i];
+      if (!excluded.has(k)) filtered.push(k);
+    }
+    filtered.sort();
+    explicitSortedKeys = filtered;
+    explicitSerializedKeys = filtered.map((k) => JSON.stringify(k));
+  }
+
+  for (let i = 0; i < rows.length; i++) {
+    const entry = rows[i];
+    const row = entry.row;
+    let signature: string;
+
+    if (explicitSortedKeys && explicitSerializedKeys) {
+      signature = buildRowSignatureFromSortedKeys(
+        row,
+        explicitSortedKeys,
+        explicitSerializedKeys,
+      );
     } else {
-      buckets.set(signature, {
+      let sameShape = cachedRawKeys !== null;
+      if (sameShape && cachedRawKeys !== null) {
+        let count = 0;
+        for (const k in row) {
+          if (!hasOwn.call(row, k)) continue;
+          if (k !== cachedRawKeys[count]) {
+            sameShape = false;
+            break;
+          }
+          count += 1;
+        }
+        if (count !== cachedRawKeys.length) {
+          sameShape = false;
+        }
+      }
+
+      if (!sameShape) {
+        const rawKeys = Object.keys(row);
+        const filtered: string[] = [];
+        for (let j = 0; j < rawKeys.length; j++) {
+          const k = rawKeys[j];
+          if (!excluded.has(k)) filtered.push(k);
+        }
+        filtered.sort();
+        cachedRawKeys = rawKeys;
+        cachedSortedKeys = filtered;
+        cachedSerializedKeys = filtered.map((k) => JSON.stringify(k));
+      }
+
+      signature = buildRowSignatureFromSortedKeys(
+        row,
+        cachedSortedKeys,
+        cachedSerializedKeys,
+      );
+    }
+
+    const existingGroup = duplicateGroups.get(signature);
+    if (existingGroup) {
+      existingGroup.count += 1;
+      existingGroup.rowIds.push(entry.rowId);
+      existingGroup.sourceIndices.push(entry.sourceIndex);
+      continue;
+    }
+
+    const first = singletons.get(signature);
+    if (first) {
+      singletons.delete(signature);
+      duplicateGroups.set(signature, {
         signature,
-        count: 1,
-        rowIds: [entry.rowId],
-        sourceIndices: [entry.sourceIndex],
-        sampleRow: entry.row,
+        count: 2,
+        rowIds: [first.rowId, entry.rowId],
+        sourceIndices: [first.sourceIndex, entry.sourceIndex],
+        sampleRow: first.row,
       });
+    } else {
+      singletons.set(signature, entry);
     }
   }
 
@@ -147,12 +248,11 @@ export function detectDuplicateRows(
   const rowToGroupSignature: Record<string, string> = {};
   let duplicateRowCount = 0;
 
-  for (const group of buckets.values()) {
-    if (group.count < 2) continue;
+  for (const group of duplicateGroups.values()) {
     groups.push(group);
     duplicateRowCount += group.count - 1;
-    for (const rowId of group.rowIds) {
-      rowToGroupSignature[rowId] = group.signature;
+    for (let i = 0; i < group.rowIds.length; i++) {
+      rowToGroupSignature[group.rowIds[i]] = group.signature;
     }
   }
 

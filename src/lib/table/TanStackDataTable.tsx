@@ -57,6 +57,7 @@ export interface TanStackDataTableProps {
   density?: TableDensity;
   maxStringLength?: number;
   pageSize?: number;
+  onPageSizeChange?: (pageSize: number) => void;
   selectedRowId?: string | null;
   onSelectRow?: (rowId: string) => void;
   hasExternalFilters?: boolean;
@@ -80,7 +81,8 @@ export function TanStackDataTable({
   dateFormat,
   density = "comfortable",
   maxStringLength,
-  pageSize: initialPageSize = 25,
+  pageSize: controlledPageSize,
+  onPageSizeChange,
   selectedRowId = null,
   onSelectRow,
   hasExternalFilters = false,
@@ -102,8 +104,17 @@ export function TanStackDataTable({
   };
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
-    pageSize: initialPageSize,
+    pageSize: controlledPageSize ?? 25,
   });
+
+  const activePageSize = controlledPageSize ?? pagination.pageSize;
+  const effectivePagination = useMemo<PaginationState>(
+    () =>
+      pagination.pageSize === activePageSize
+        ? pagination
+        : { ...pagination, pageSize: activePageSize },
+    [pagination, activePageSize],
+  );
 
   const visibilityMap = controlledVisibility ?? internalVisibility;
   const filterRules = controlledFilters ?? internalFilters;
@@ -166,7 +177,7 @@ export function TanStackDataTable({
       columnFilters: tanstackColumnFilters,
       globalFilter,
       sorting: tanstackSorting,
-      pagination,
+      pagination: effectivePagination,
     },
     onColumnVisibilityChange: (updater) => {
       const resolved =
@@ -205,7 +216,14 @@ export function TanStackDataTable({
       onSortChange?.(nextSort);
       setPagination((prev) => ({ ...prev, pageIndex: 0 }));
     },
-    onPaginationChange: setPagination,
+    onPaginationChange: (updater) => {
+      const next =
+        typeof updater === "function" ? updater(effectivePagination) : updater;
+      setPagination(next);
+      if (next.pageSize !== activePageSize) {
+        onPageSizeChange?.(next.pageSize);
+      }
+    },
     globalFilterFn: (row, _columnId, filterValue) => {
       const query = String(filterValue ?? "");
       if (!query.trim()) return true;
@@ -451,7 +469,7 @@ export function TanStackDataTable({
               table.getRowModel().rows.map((row, rowIndex) => {
                 const isSelected = selectedRowId === row.id;
                 const rowNumber =
-                  clampedPageIndex * pagination.pageSize + rowIndex + 1;
+                  clampedPageIndex * activePageSize + rowIndex + 1;
                 return (
                   <tr
                     key={row.id}
@@ -507,11 +525,14 @@ export function TanStackDataTable({
 
       <TablePagination
         page={clampedPageIndex}
-        pageSize={pagination.pageSize}
+        pageSize={activePageSize}
         totalFilteredRows={filteredRowCount}
         totalUnfilteredRows={rows.length}
         onPageChange={(nextPage) => table.setPageIndex(nextPage)}
-        onPageSizeChange={(nextSize) => table.setPageSize(nextSize)}
+        onPageSizeChange={(nextSize) => {
+          table.setPageSize(nextSize);
+          onPageSizeChange?.(nextSize);
+        }}
       />
     </div>
   );

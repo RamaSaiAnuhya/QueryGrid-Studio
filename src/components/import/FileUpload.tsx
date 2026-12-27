@@ -6,8 +6,8 @@ import {
   Loader2,
   Upload,
 } from "lucide-react";
-import { parseCsv } from "../../lib/parsers/csvParser";
-import { parseJson } from "../../lib/parsers/jsonParser";
+import { parseWithWorker } from "../../lib/parsers/parseWorkerClient";
+import { readFileText } from "../../lib/parsers/readFileText";
 import {
   createParseError,
   type ImportPhase,
@@ -33,7 +33,11 @@ const DEFAULT_MAX_BYTES = 10 * 1024 * 1024;
 const ALLOWED_EXTENSIONS = new Set([".csv", ".json"]);
 const ALLOWED_MIME_TYPES = new Set([
   "text/csv",
+  "text/x-csv",
+  "text/plain",
+  "text/comma-separated-values",
   "application/csv",
+  "application/x-csv",
   "application/json",
   "text/json",
   "application/vnd.ms-excel",
@@ -117,7 +121,7 @@ function ParseErrorAlert({ error }: { error: ParseError }) {
 
 export function FileUpload({
   maxBytes = DEFAULT_MAX_BYTES,
-  defaultDelimiter = ",",
+  defaultDelimiter,
   onDatasetParsed,
   onParseError,
   onPhaseChange,
@@ -126,6 +130,8 @@ export function FileUpload({
   const inputRef = useRef<HTMLInputElement>(null);
   const dragDepthRef = useRef(0);
   const inFlightRef = useRef(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const importRunIdRef = useRef(0);
   const isMountedRef = useRef(true);
 
   const [phase, setPhase] = useState<ImportPhase>("idle");
@@ -138,6 +144,9 @@ export function FileUpload({
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      importRunIdRef.current += 1;
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
     };
   }, []);
 
@@ -155,8 +164,25 @@ export function FileUpload({
     }
   };
 
-  const fail = (err: ParseError) => {
+  const isStaleRun = (runId: number, controller: AbortController): boolean =>
+    !isMountedRef.current ||
+    controller.signal.aborted ||
+    importRunIdRef.current !== runId;
+
+  const fail = (
+    err: ParseError,
+    runId?: number,
+    controller?: AbortController,
+  ) => {
+    if (
+      runId !== undefined &&
+      controller !== undefined &&
+      isStaleRun(runId, controller)
+    ) {
+      return;
+    }
     inFlightRef.current = false;
+    abortControllerRef.current = null;
     if (!isMountedRef.current) return;
     setError(err);
     transitionPhase("error");
@@ -164,9 +190,24 @@ export function FileUpload({
     resetInput();
   };
 
+  const handleCancel = () => {
+    importRunIdRef.current += 1;
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    inFlightRef.current = false;
+    if (!isMountedRef.current) return;
+    setError(null);
+    setActiveFileName(null);
+    transitionPhase("idle");
+    resetInput();
+  };
+
   const processFile = async (file: File) => {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
+    const runId = ++importRunIdRef.current;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
 
     if (isMountedRef.current) {
       setError(null);
@@ -177,86 +218,119 @@ export function FileUpload({
     const mimeType = (file.type || "").toLowerCase();
 
     if (!ALLOWED_EXTENSIONS.has(ext)) {
-      fail({
-        code: "UNSUPPORTED_FORMAT",
-        message: `Unsupported file extension "${ext || "none"}". Only .json and .csv files are supported.`,
-      });
+      fail(
+        {
+          code: "UNSUPPORTED_FORMAT",
+          message: `Unsupported file extension "${ext || "none"}". Only .json and .csv files are supported.`,
+        },
+        runId,
+        controller,
+      );
       return;
     }
 
     if (!ALLOWED_MIME_TYPES.has(mimeType)) {
-      fail({
-        code: "UNSUPPORTED_FORMAT",
-        message: `Unsupported file type "${file.type}". Expected CSV or JSON content.`,
-      });
+      fail(
+        {
+          code: "UNSUPPORTED_FORMAT",
+          message: `Unsupported file type "${file.type}". Expected CSV or JSON content.`,
+        },
+        runId,
+        controller,
+      );
       return;
     }
 
     if (file.size === 0) {
-      fail({
-        code: "EMPTY_INPUT",
-        message: "The selected file is 0 bytes.",
-      });
+      fail(
+        {
+          code: "EMPTY_INPUT",
+          message: "The selected file is 0 bytes.",
+        },
+        runId,
+        controller,
+      );
       return;
     }
 
     if (file.size > maxBytes) {
-      fail({
-        code: "FILE_TOO_LARGE",
-        message: `File is ${formatBytes(file.size)}, which exceeds the ${formatBytes(maxBytes)} limit.`,
-      });
+      fail(
+        {
+          code: "FILE_TOO_LARGE",
+          message: `File is ${formatBytes(file.size)}, which exceeds the ${formatBytes(maxBytes)} limit.`,
+        },
+        runId,
+        controller,
+      );
       return;
     }
 
-    // 1. Reading phase + UTF-8 BOM normalization
+    // 1. Reading phase (abortable FileReader + UTF-8 BOM normalization)
     transitionPhase("reading");
     let text: string;
     try {
-      text = (await file.text()).replace(/^\uFEFF/, "");
+      const readOutcome = await readFileText(file, controller.signal);
+      if (readOutcome.cancelled || isStaleRun(runId, controller)) {
+        return;
+      }
+      text = readOutcome.text;
     } catch {
-      fail({
-        code: "FILE_READ_ERROR",
-        message: "Could not read the file from disk. Please try again.",
-      });
+      if (isStaleRun(runId, controller)) return;
+      fail(
+        {
+          code: "FILE_READ_ERROR",
+          message: "Could not read the file from disk. Please try again.",
+        },
+        runId,
+        controller,
+      );
       return;
     }
 
-    if (!isMountedRef.current) {
-      inFlightRef.current = false;
+    if (isStaleRun(runId, controller)) {
       return;
     }
 
-    // 2. Parsing phase
+    // 2. Parsing phase (offloaded to Web Worker when payload >= 256 KB)
     transitionPhase("parsing");
     await nextFrame();
 
-    if (!isMountedRef.current) {
-      inFlightRef.current = false;
+    if (isStaleRun(runId, controller)) {
       return;
     }
 
     const formatCheck = detectFormatFromContent(text, ext);
     if (!formatCheck.success) {
-      fail(formatCheck.error);
+      fail(formatCheck.error, runId, controller);
       return;
     }
 
-    const result =
-      formatCheck.data === "json"
-        ? parseJson(text, { sourceName: file.name })
-        : parseCsv(text, {
-            sourceName: file.name,
-            format: "csv",
-            delimiter: defaultDelimiter,
-          });
+    const outcome = await parseWithWorker(
+      {
+        format: formatCheck.data,
+        text,
+        sourceName: file.name,
+        delimiter: defaultDelimiter,
+        byteLength: file.size,
+      },
+      {
+        signal: controller.signal,
+      },
+    );
 
+    if (outcome.cancelled || isStaleRun(runId, controller)) {
+      return;
+    }
+
+    const { result } = outcome;
     if (!result.success) {
-      fail(result.error);
+      fail(result.error, runId, controller);
       return;
     }
 
     // 3. Success phase
     inFlightRef.current = false;
+    abortControllerRef.current = null;
     if (!isMountedRef.current) return;
     setError(null);
     setLastDataset(result.data);
@@ -378,14 +452,23 @@ export function FileUpload({
             </p>
           </div>
 
-          <button
-            type="button"
-            disabled={isBusy}
-            onClick={() => inputRef.current?.click()}
-            className={btnSecondary}
-          >
-            {isBusy ? "Working…" : "Choose file"}
-          </button>
+          {isBusy ? (
+            <button
+              type="button"
+              onClick={handleCancel}
+              className={btnSecondary}
+            >
+              Cancel
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => inputRef.current?.click()}
+              className={btnSecondary}
+            >
+              Choose file
+            </button>
+          )}
         </div>
 
         {phase === "error" && error ? <ParseErrorAlert error={error} /> : null}
@@ -460,23 +543,38 @@ export function FileUpload({
             .csv or .json · up to {formatBytes(maxBytes)} · parsed in this tab
           </p>
 
-          <button
-            type="button"
-            disabled={isBusy}
-            onClick={() => inputRef.current?.click()}
-            className={`mt-6 ${btnPrimary}`}
-          >
-            {isBusy ? (
-              <Loader2 size={15} className="animate-spin" aria-hidden="true" />
-            ) : (
-              <FolderOpen size={15} aria-hidden="true" />
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => inputRef.current?.click()}
+              className={btnPrimary}
+            >
+              {isBusy ? (
+                <Loader2
+                  size={15}
+                  className="animate-spin"
+                  aria-hidden="true"
+                />
+              ) : (
+                <FolderOpen size={15} aria-hidden="true" />
+              )}
+              {phase === "reading"
+                ? "Reading file…"
+                : phase === "parsing"
+                  ? "Parsing…"
+                  : "Choose file"}
+            </button>
+            {isBusy && (
+              <button
+                type="button"
+                onClick={handleCancel}
+                className={btnSecondary}
+              >
+                Cancel
+              </button>
             )}
-            {phase === "reading"
-              ? "Reading file…"
-              : phase === "parsing"
-                ? "Parsing…"
-                : "Choose file"}
-          </button>
+          </div>
 
           <p className="mt-4 text-[11.5px] text-muted">
             Or paste rows instead — no file needed.

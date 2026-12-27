@@ -80,14 +80,21 @@ export function TableHeader({
     if (!openFilter) return;
     const close = () => setOpenFilter(null);
     window.addEventListener("resize", close);
-    return () => window.removeEventListener("resize", close);
+    window.addEventListener("scroll", close, true);
+    return () => {
+      window.removeEventListener("resize", close);
+      window.removeEventListener("scroll", close, true);
+    };
   }, [openFilter]);
 
   return (
-    <thead className="bg-raised">
+    <thead className="sticky top-0 z-10 bg-raised shadow-[0_1px_0_0_var(--color-border)]">
       <tr>
         {showRowNumbers && (
-          <th scope="col" className="w-10 border-b border-border px-2 py-2">
+          <th
+            scope="col"
+            className="w-10 border-b border-border bg-raised px-2 py-2"
+          >
             <span className="sr-only">Row number</span>
           </th>
         )}
@@ -113,7 +120,7 @@ export function TableHeader({
                     ? "descending"
                     : "none"
               }
-              className="relative whitespace-nowrap border-b border-border px-3 py-0 font-normal"
+              className="relative whitespace-nowrap border-b border-border bg-raised px-3 py-0 font-normal"
             >
               <div
                 className={`flex items-center gap-1 py-2 ${
@@ -146,7 +153,7 @@ export function TableHeader({
                       ) : (
                         <ChevronsUpDown
                           size={12}
-                          className="opacity-0 transition-opacity group-hover/sort:opacity-100"
+                          className="opacity-55 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/sort:opacity-100"
                         />
                       )}
                     </span>

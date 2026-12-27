@@ -1,9 +1,10 @@
 import type { CellValue, DatasetRow, ParsedDataset } from "../parsers/types";
 import {
-  inferColumnType,
+  inferValueType,
   type ColumnTypeReport,
   type InferredColumnType,
   type InferTypeOptions,
+  type PrimitiveValueType,
 } from "./inferType";
 
 export interface ColumnMetadataOptions extends InferTypeOptions {
@@ -29,6 +30,9 @@ export interface ColumnMetadata {
   typeReport: ColumnTypeReport;
 }
 
+const hasOwn = Object.prototype.hasOwnProperty;
+const LEADING_ZERO_INT_RE = /^[+-]?0\d+$/;
+
 export function isMissingValue(value: CellValue | undefined): boolean {
   if (value === null || value === undefined) return true;
   if (typeof value === "string") return value.trim().length === 0;
@@ -37,7 +41,7 @@ export function isMissingValue(value: CellValue | undefined): boolean {
 
 function toDistinctKey(value: CellValue): string {
   if (value === null) return "null";
-  if (typeof value === "boolean") return `bool:${String(value)}`;
+  if (typeof value === "boolean") return value ? "bool:true" : "bool:false";
   if (typeof value === "number")
     return `num:${Object.is(value, -0) ? 0 : value}`;
   if (typeof value === "string") return `str:${value}`;
@@ -49,43 +53,96 @@ function toDistinctKey(value: CellValue): string {
 }
 
 /**
- * Computes metadata for a single column without mutating source rows.
+ * Computes metadata and type inference for a single column in one pass without mutating source rows.
  */
 export function calculateColumnMetadata(
   rows: readonly DatasetRow[],
   column: string,
   options: ColumnMetadataOptions = {},
 ): ColumnMetadata {
-  const { sampleLimit = 5, ...inferOptions } = options;
+  const { sampleLimit = 5, consensusThreshold = 1, ...inferOptions } = options;
 
-  const typeReport = inferColumnType(rows, column, inferOptions);
+  const counts: Record<PrimitiveValueType, number> = {
+    string: 0,
+    number: 0,
+    boolean: 0,
+    date: 0,
+  };
 
+  let usableCount = 0;
+  let nullOrEmptyCount = 0;
+  let hasLeadingZeroStrings = false;
   let missingCount = 0;
   let nonMissingCount = 0;
   const distinctKeys = new Set<string>();
   const sampleValues: CellValue[] = [];
 
-  for (const row of rows) {
-    const rawValue: CellValue | undefined =
-      Object.prototype.hasOwnProperty.call(row, column) ? row[column] : null;
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const rawValue: CellValue | undefined = hasOwn.call(row, column)
+      ? row[column]
+      : null;
 
-    if (isMissingValue(rawValue)) {
+    if (rawValue === null || rawValue === undefined) {
       missingCount += 1;
+      nullOrEmptyCount += 1;
       continue;
+    }
+
+    let trimmed: string | null = null;
+    if (typeof rawValue === "string") {
+      trimmed = rawValue.trim();
+      if (trimmed.length === 0) {
+        missingCount += 1;
+        nullOrEmptyCount += 1;
+        continue;
+      }
+      if (!hasLeadingZeroStrings && LEADING_ZERO_INT_RE.test(trimmed)) {
+        hasLeadingZeroStrings = true;
+      }
     }
 
     const value = rawValue as CellValue;
     nonMissingCount += 1;
 
-    const key = toDistinctKey(value);
-    if (!distinctKeys.has(key)) {
-      distinctKeys.add(key);
+    const valueType = inferValueType(
+      trimmed !== null ? trimmed : value,
+      inferOptions,
+    );
+    if (valueType === "null") {
+      nullOrEmptyCount += 1;
+    } else {
+      usableCount += 1;
+      if (valueType !== "mixed") {
+        counts[valueType] += 1;
+      }
     }
+
+    distinctKeys.add(toDistinctKey(value));
 
     if (sampleLimit > 0 && sampleValues.length < sampleLimit) {
       sampleValues.push(value);
     }
   }
+
+  let inferredType: InferredColumnType = "null";
+  if (usableCount > 0) {
+    const entries = Object.entries(counts) as [PrimitiveValueType, number][];
+    entries.sort((a, b) => b[1] - a[1]);
+    const [topType, topCount] = entries[0];
+    const nonZeroTypes = entries.filter(([, count]) => count > 0).length;
+    const meetsThreshold = topCount / usableCount >= consensusThreshold;
+    inferredType = nonZeroTypes === 1 || meetsThreshold ? topType : "mixed";
+  }
+
+  const typeReport: ColumnTypeReport = {
+    column,
+    type: inferredType,
+    usableCount,
+    nullOrEmptyCount,
+    counts,
+    hasLeadingZeroStrings,
+  };
 
   return {
     column,
@@ -93,7 +150,7 @@ export function calculateColumnMetadata(
     missingCount,
     nonMissingCount,
     distinctCount: distinctKeys.size,
-    inferredType: typeReport.type,
+    inferredType,
     sampleValues,
     typeReport,
   };

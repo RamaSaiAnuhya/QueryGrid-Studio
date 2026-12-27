@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { InferredColumnType } from "../../lib/data/inferType";
 import type { CellValue } from "../../lib/parsers/types";
 import {
@@ -30,7 +31,7 @@ const KIND_CLASSES: Record<FormattedValueKind, string> = {
 };
 
 /** Value-only renderer used by table engines that own their own `<td>`. */
-export function CellContent({
+export const CellContent = memo(function CellContent({
   value,
   inferredType,
   locale,
@@ -53,9 +54,9 @@ export function CellContent({
       {formatted.text}
     </span>
   );
-}
+});
 
-export function TableCell({
+export const TableCell = memo(function TableCell({
   value,
   inferredType,
   locale,
@@ -79,6 +80,6 @@ export function TableCell({
       {formatted.text}
     </td>
   );
-}
+});
 
 export default TableCell;
